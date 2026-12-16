@@ -1,0 +1,25 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+desktop/node_modules/
+desktop/dist/
+dist/
+
+# Python (future backend)
+.venv/
+__pycache__/
+*.py[cod]
+
+# Tauri / Rust (future desktop packaging)
+src-tauri/target/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
