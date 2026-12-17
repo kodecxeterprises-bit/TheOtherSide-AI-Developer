@@ -26,7 +26,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": ["nsis"],
     "shortDescription": "AI development workspace for THE OTHER SIDE",
     "category": "DeveloperTool"
   }
