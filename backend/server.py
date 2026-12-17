@@ -192,3 +192,8 @@ def chat(request: ChatRequest):
 def reset_session(session_id: str = "default"):
     SESSIONS.pop(session_id, None)
     return {"ok": True}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="warning")
