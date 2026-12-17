@@ -26,8 +26,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "shortDescription": "AI development workspace for THE OTHER SIDE",
-    "category": "DeveloperTool"
+    "category": "DeveloperTool",
+    "resources": {
+      "resources/backend/the-other-side-backend.exe": "backend/the-other-side-backend.exe"
+    }
   }
 }
