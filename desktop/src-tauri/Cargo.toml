@@ -1,0 +1,16 @@
+[package]
+name = "the-other-side-ai-developer"
+version = "0.1.0"
+description = "THE OTHER SIDE AI DEVELOPER desktop application"
+authors = ["Kodecx Enterprises"]
+edition = "2021"
+
+[lib]
+name = "the_other_side_ai_developer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
