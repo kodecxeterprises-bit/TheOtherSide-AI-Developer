@@ -47,3 +47,5 @@ jobs:
             desktop/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild trigger: package the Tauri app on Windows runners.
