@@ -9,7 +9,13 @@ desktop/node_modules/
 desktop/dist/
 dist/
 
-# Python (future backend)
+# Python backend and generated packaging files
+backend/build/
+backend/dist/
+backend/*.spec
+desktop/src-tauri/resources/backend/*.exe
+
+# Python
 .venv/
 __pycache__/
 *.py[cod]
