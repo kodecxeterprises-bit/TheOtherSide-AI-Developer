@@ -31,6 +31,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: desktop
         run: npm install
+      - name: Generate Tauri application icons
+        working-directory: desktop
+        run: npm run tauri -- icon src-tauri/icons/app-icon.svg --output src-tauri/icons
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -47,5 +50,3 @@ jobs:
             desktop/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
           retention-days: 14
-
-# Rebuild trigger: package the Tauri app on Windows runners.
