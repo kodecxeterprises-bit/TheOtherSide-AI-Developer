@@ -1,0 +1,4 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+google-genai==2.34.0
+python-dotenv==1.2.4
