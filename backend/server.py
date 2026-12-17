@@ -69,6 +69,10 @@ class SettingsRequest(BaseModel):
     project_path: str = Field(min_length=1, max_length=1000)
 
 
+class ApiKeyRequest(BaseModel):
+    api_key: str = Field(min_length=10, max_length=500)
+
+
 def _client():
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
@@ -100,6 +104,22 @@ def project():
         return {"configured": True, "root": str(project_root())}
     except Exception as exc:
         return {"configured": False, "root": None, "message": str(exc)}
+
+
+@app.post("/api/settings")
+def save_settings(request: ApiKeyRequest):
+    env_path = CONFIG_DIR / ".env"
+    existing = {}
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                existing[k.strip()] = v.strip()
+    existing["GEMINI_API_KEY"] = request.api_key.strip()
+    existing.setdefault("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    env_path.write_text("\\n".join(f"{k}={v}" for k, v in existing.items()) + "\\n", encoding="utf-8")
+    os.environ["GEMINI_API_KEY"] = request.api_key.strip()
+    return {"saved": True, "gemini_configured": True}
 
 
 @app.post("/api/project")
