@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import sqlite3
 import uuid
+from contextlib import contextmanager
+from typing import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -63,12 +65,20 @@ FUNCTION_DECLARATIONS = [
 TOOL = types.Tool(function_declarations=FUNCTION_DECLARATIONS)
 
 
-def db_connection() -> sqlite3.Connection:
+@contextmanager
+def db_connection() -> Iterator[sqlite3.Connection]:
     connection = sqlite3.connect(DATABASE_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA journal_mode = WAL")
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def now_iso() -> str:
