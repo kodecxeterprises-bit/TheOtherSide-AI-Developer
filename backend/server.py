@@ -26,6 +26,7 @@ DATABASE_PATH = CONFIG_DIR / "chat_history.db"
 from google import genai
 from google.genai import types
 from agent.tools import list_project_files, read_project_file, project_root
+from unreal_bridge import configure_bridge, check_bridge
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.2.0")
 app.add_middleware(
@@ -239,8 +240,18 @@ def unreal_status():
     except Exception:
         root = None
     connected = process is not None
+    integration = check_bridge(Path(root)) if root else {
+        "connected": False, "configured": False, "message": "Configure your Unreal project first.", "capabilities": []
+    }
     return {
         "connected": connected,
+        "editor_connected": connected,
+        "integration_connected": integration["connected"],
+        "integration_configured": integration["configured"],
+        "integration_message": integration["message"],
+        "integration_plugin": integration.get("plugin"),
+        "integration_version": integration.get("version"),
+        "integration_capabilities": integration.get("capabilities", []),
         "pid": process["pid"] if process else None,
         "editor_path": process["editor_path"] if process else (str(editor) if editor else None),
         "project_path": process["project_path"] if process else root,
@@ -249,6 +260,19 @@ def unreal_status():
             "Configure your Unreal project first." if not root else
             "UnrealEditor.exe was not found. Install UE 5.8 under your user Epic Games folder or set THE_OTHER_SIDE_UNREAL_EDITOR."
         ),
+    }
+
+
+@app.post("/api/unreal/bridge/configure")
+def configure_unreal_bridge():
+    try:
+        root = project_root()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Connect your Unreal project folder before configuring the AI integration.") from exc
+    result = configure_bridge(root)
+    return {
+        **result,
+        "message": "A private bridge secret was created in the project's Saved folder. Install/enable TheOtherSideAI and restart Unreal Editor."
     }
 
 
