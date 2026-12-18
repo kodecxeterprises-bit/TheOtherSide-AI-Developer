@@ -6,7 +6,7 @@ import "./App.css";
 type Message = { role: "assistant" | "user"; text: string; created_at?: string };
 type Conversation = { id: string; title: string; updated_at: string };
 type BackendStatus = { ok: boolean; gemini_configured: boolean; project_configured: boolean; project_path: string | null; database?: string };
-type UnrealStatus = { connected: boolean; pid: number | null; editor_path: string | null; project_path: string | null; message: string };
+type UnrealStatus = { connected: boolean; editor_connected?: boolean; integration_connected?: boolean; integration_configured?: boolean; integration_message?: string; integration_plugin?: string | null; integration_version?: string | null; integration_capabilities?: string[]; pid: number | null; editor_path: string | null; project_path: string | null; message: string };
 const API = "http://127.0.0.1:8765";
 
 export default function App() {
@@ -104,6 +104,18 @@ export default function App() {
       setUnrealStatus(await response.json() as UnrealStatus);
     } catch {
       setUnrealStatus({ connected: false, pid: null, editor_path: null, project_path: null, message: "Unreal status service unavailable." });
+    }
+  }
+
+  async function configureUnrealBridge() {
+    try {
+      const response = await fetch(`${API}/api/unreal/bridge/configure`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not configure the Unreal integration.");
+      setSetupMessage(data.message || "Bridge configured. Restart Unreal Editor after installing the plugin.");
+      await checkUnrealStatus();
+    } catch (error) {
+      setSetupMessage(error instanceof Error ? error.message : "Could not configure the Unreal integration.");
     }
   }
 
@@ -224,10 +236,20 @@ export default function App() {
               <span className="dot" /> {unrealStatus.connected ? `Editor connected · PID ${unrealStatus.pid}` : "Editor not connected"}
             </span>
             <small>{unrealStatus.message}</small>
+            <span className={`unreal-connection ${unrealStatus.integration_connected ? "connected" : "disconnected"}`}>
+              <span className="dot" /> {unrealStatus.integration_connected ? `AI integration connected · ${unrealStatus.integration_version || "plugin"}` : "AI integration not connected"}
+            </span>
+            <small>{unrealStatus.integration_message || "Install the custom plugin and configure its local bridge."}</small>
+            {unrealStatus.integration_capabilities?.length ? <small>Capabilities: {unrealStatus.integration_capabilities.join(", ")}</small> : null}
           </div>
-          <button className="launch-editor-button" onClick={() => void launchUnrealEditor()} disabled={!backendOnline || !status?.project_configured || launchingEditor || unrealStatus.connected}>
-            <Play size={15} /> {unrealStatus.connected ? "Editor is open" : launchingEditor ? "Launching…" : "Launch Unreal Editor"}
-          </button>
+          <div className="unreal-panel-actions">
+            <button className="launch-editor-button secondary" onClick={() => void configureUnrealBridge()} disabled={!backendOnline || !status?.project_configured}>
+              <ShieldCheck size={15} /> Configure AI bridge
+            </button>
+            <button className="launch-editor-button" onClick={() => void launchUnrealEditor()} disabled={!backendOnline || !status?.project_configured || launchingEditor || unrealStatus.connected}>
+              <Play size={15} /> {unrealStatus.connected ? "Editor is open" : launchingEditor ? "Launching…" : "Launch Unreal Editor"}
+            </button>
+          </div>
         </section>
         <section className="chat">
           <div className="chat-heading"><div className="assistant-avatar"><Bot size={21} /></div><div><strong>AI development chat</strong><span>Gemini-powered · Unreal project inspection</span></div><span className="status-pill"><span className={backendOnline ? "dot" : "dot offline"} /> {backendOnline ? "Backend online" : "Backend offline"}</span></div>
