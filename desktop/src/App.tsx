@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { Bot, Box, CheckCircle2, CircleHelp, Code2, FolderOpen, MessageSquare, Send, ShieldCheck, Sparkles } from "lucide-react";
 import "./App.css";
 
@@ -92,6 +93,18 @@ export default function App() {
     }
   }
 
+  async function browseProject() {
+    try {
+      const selected = await open({ directory: true, multiple: false, title: "Select your Unreal Engine project folder" });
+      if (typeof selected === "string") {
+        setProjectPath(selected);
+        setSetupMessage("Project folder selected. Click Connect to finish.");
+      }
+    } catch (error) {
+      setSetupMessage(error instanceof Error ? error.message : "Could not open the folder picker.");
+    }
+  }
+
   async function saveProject(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!projectPath.trim()) return;
@@ -137,7 +150,7 @@ export default function App() {
             </form>
             <form onSubmit={saveProject} className="setup-form">
               <label htmlFor="project-path">Unreal project folder</label>
-              <div className="setup-input-row"><input id="project-path" value={projectPath} onChange={(event) => setProjectPath(event.target.value)} placeholder="C:\\Path\\To\\TheOtherSide" /><button type="submit" disabled={!projectPath.trim() || !backendOnline}>Connect</button></div>
+              <div className="setup-input-row"><input id="project-path" value={projectPath} onChange={(event) => setProjectPath(event.target.value)} placeholder="Choose your Unreal project folder" readOnly /><button type="button" onClick={browseProject} disabled={!backendOnline}>Browse…</button><button type="submit" disabled={!projectPath.trim() || !backendOnline}>Connect</button></div>
             </form>
           </div>
           {setupMessage && <p className="setup-message">{setupMessage}</p>}
