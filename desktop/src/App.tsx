@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Bot, Box, CheckCircle2, CircleHelp, Code2, FolderOpen, MessageSquare, Plus, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Bot, Box, CheckCircle2, CircleHelp, Code2, FolderOpen, MessageSquare, Play, Plus, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import "./App.css";
 
 type Message = { role: "assistant" | "user"; text: string; created_at?: string };
 type Conversation = { id: string; title: string; updated_at: string };
 type BackendStatus = { ok: boolean; gemini_configured: boolean; project_configured: boolean; project_path: string | null; database?: string };
+type UnrealStatus = { connected: boolean; pid: number | null; editor_path: string | null; project_path: string | null; message: string };
 const API = "http://127.0.0.1:8765";
 
 export default function App() {
@@ -19,6 +20,8 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState("");
+  const [unrealStatus, setUnrealStatus] = useState<UnrealStatus>({ connected: false, pid: null, editor_path: null, project_path: null, message: "Checking for Unreal Editor…" });
+  const [launchingEditor, setLaunchingEditor] = useState(false);
 
   async function refreshConversations(preferredId?: string) {
     const response = await fetch(`${API}/api/conversations`);
@@ -89,8 +92,37 @@ export default function App() {
     };
     void check();
     const timer = window.setInterval(check, 10000);
-    return () => { active = false; window.clearInterval(timer); };
+    void checkUnrealStatus();
+    const unrealTimer = window.setInterval(() => void checkUnrealStatus(), 2000);
+    return () => { active = false; window.clearInterval(timer); window.clearInterval(unrealTimer); };
   }, []);
+
+  async function checkUnrealStatus() {
+    try {
+      const response = await fetch(`${API}/api/unreal/status`);
+      if (!response.ok) throw new Error("Could not check Unreal Editor status.");
+      setUnrealStatus(await response.json() as UnrealStatus);
+    } catch {
+      setUnrealStatus({ connected: false, pid: null, editor_path: null, project_path: null, message: "Unreal status service unavailable." });
+    }
+  }
+
+  async function launchUnrealEditor() {
+    if (launchingEditor || !status?.project_configured) return;
+    setLaunchingEditor(true);
+    setUnrealStatus((current) => ({ ...current, message: "Launching Unreal Editor…" }));
+    try {
+      const response = await fetch(`${API}/api/unreal/launch`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not launch Unreal Editor.");
+      setUnrealStatus(data as UnrealStatus);
+      window.setTimeout(() => void checkUnrealStatus(), 2500);
+    } catch (error) {
+      setUnrealStatus((current) => ({ ...current, message: error instanceof Error ? error.message : "Could not launch Unreal Editor." }));
+    } finally {
+      setLaunchingEditor(false);
+    }
+  }
 
   async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -184,6 +216,18 @@ export default function App() {
           </div>
           {setupMessage && <p className="setup-message">{setupMessage}</p>}
           <p className="setup-footnote">Your API key and chat database stay in your Windows user configuration folder, not in the repository.</p>
+        </section>
+        <section className="unreal-panel">
+          <div className="unreal-panel-copy">
+            <div className="unreal-panel-title"><Box size={18} /><strong>Unreal Engine Editor</strong></div>
+            <span className={`unreal-connection ${unrealStatus.connected ? "connected" : "disconnected"}`}>
+              <span className="dot" /> {unrealStatus.connected ? `Editor connected · PID ${unrealStatus.pid}` : "Editor not connected"}
+            </span>
+            <small>{unrealStatus.message}</small>
+          </div>
+          <button className="launch-editor-button" onClick={() => void launchUnrealEditor()} disabled={!backendOnline || !status?.project_configured || launchingEditor || unrealStatus.connected}>
+            <Play size={15} /> {unrealStatus.connected ? "Editor is open" : launchingEditor ? "Launching…" : "Launch Unreal Editor"}
+          </button>
         </section>
         <section className="chat">
           <div className="chat-heading"><div className="assistant-avatar"><Bot size={21} /></div><div><strong>AI development chat</strong><span>Gemini-powered · Unreal project inspection</span></div><span className="status-pill"><span className={backendOnline ? "dot" : "dot offline"} /> {backendOnline ? "Backend online" : "Backend offline"}</span></div>
