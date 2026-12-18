@@ -21,7 +21,7 @@ from agent.tools import list_project_files, read_project_file, project_root
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost"],
+    allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
