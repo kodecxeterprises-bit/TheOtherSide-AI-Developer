@@ -146,11 +146,11 @@ export default function App() {
           <div className="setup-grid">
             <form onSubmit={saveApiKey} className="setup-form">
               <label htmlFor="gemini-key">Gemini API key</label>
-              <div className="setup-input-row"><input id="gemini-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={status?.gemini_configured ? "Key saved — enter to replace" : "Paste your Gemini API key"} /><button type="submit" disabled={!apiKey.trim() || !backendOnline}>Save key</button></div>
+              <div className="setup-input-row"><input id="gemini-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={status?.gemini_configured ? "Key saved — enter to replace" : "Paste your Gemini API key"} /><button type="submit" disabled={!apiKey.trim()} title={!backendOnline ? "Backend is offline; this will work when it starts." : undefined}>Save key</button></div>
             </form>
             <form onSubmit={saveProject} className="setup-form">
               <label htmlFor="project-path">Unreal project folder</label>
-              <div className="setup-input-row"><input id="project-path" value={projectPath} onChange={(event) => setProjectPath(event.target.value)} placeholder="Choose your Unreal project folder" readOnly /><button type="button" onClick={browseProject} disabled={!backendOnline}>Browse…</button><button type="submit" disabled={!projectPath.trim() || !backendOnline}>Connect</button></div>
+              <div className="setup-input-row"><input id="project-path" value={projectPath} onChange={(event) => setProjectPath(event.target.value)} placeholder="Choose your Unreal project folder" readOnly /><button type="button" onClick={browseProject}>Browse…</button><button type="submit" disabled={!projectPath.trim()} title={!backendOnline ? "Backend is offline; this will work when it starts." : undefined}>Connect</button></div>
             </form>
           </div>
           {setupMessage && <p className="setup-message">{setupMessage}</p>}
