@@ -255,7 +255,7 @@ def save_settings(request: ApiKeyRequest):
                 existing[k.strip()] = v.strip()
     existing["GEMINI_API_KEY"] = request.api_key.strip()
     existing.setdefault("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    env_path.write_text("\\n".join(f"{k}={v}" for k, v in existing.items()) + "\\n", encoding="utf-8")
+    env_path.write_text("\n".join(f"{k}={v}" for k, v in existing.items()) + "\n", encoding="utf-8")
     os.environ["GEMINI_API_KEY"] = request.api_key.strip()
     return {"saved": True, "gemini_configured": True}
 
@@ -273,7 +273,7 @@ def set_project(request: SettingsRequest):
                 k, v = line.split("=", 1)
                 existing[k.strip()] = v.strip()
     existing["THE_OTHER_SIDE_PROJECT"] = str(path)
-    env_path.write_text("\\n".join(f"{k}={v}" for k, v in existing.items()) + "\\n", encoding="utf-8")
+    env_path.write_text("\n".join(f"{k}={v}" for k, v in existing.items()) + "\n", encoding="utf-8")
     os.environ["THE_OTHER_SIDE_PROJECT"] = str(path)
     return {"configured": True, "root": str(path)}
 
