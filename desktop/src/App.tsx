@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Bot, Box, CheckCircle2, CircleHelp, Code2, FolderOpen, MessageSquare, Play, Plus, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Bot, Box, Check, CheckCircle2, CircleHelp, Code2, Copy, FolderOpen, MessageSquare, Play, Plus, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import "./App.css";
 
 type Message = { role: "assistant" | "user"; text: string; created_at?: string };
@@ -22,6 +22,7 @@ export default function App() {
   const [activeConversation, setActiveConversation] = useState("");
   const [unrealStatus, setUnrealStatus] = useState<UnrealStatus>({ connected: false, pid: null, editor_path: null, project_path: null, message: "Checking for Unreal Editor…" });
   const [launchingEditor, setLaunchingEditor] = useState(false);
+  const [copiedMessage, setCopiedMessage] = useState<number | null>(null);
 
   async function refreshConversations(preferredId?: string) {
     const response = await fetch(`${API}/api/conversations`);
@@ -163,6 +164,28 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function copyAssistantMessage(text: string, index: number) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("Clipboard access was denied.");
+      }
+      setCopiedMessage(index);
+      window.setTimeout(() => setCopiedMessage((current) => current === index ? null : current), 1800);
+    } catch {
+      setSetupMessage("Couldn't copy that response. Check Windows clipboard permissions and try again.");
+    }
+  }
+
   async function saveApiKey(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!apiKey.trim()) return;
@@ -253,7 +276,7 @@ export default function App() {
         </section>
         <section className="chat">
           <div className="chat-heading"><div className="assistant-avatar"><Bot size={21} /></div><div><strong>AI development chat</strong><span>Gemini-powered · Unreal project inspection</span></div><span className="status-pill"><span className={backendOnline ? "dot" : "dot offline"} /> {backendOnline ? "Backend online" : "Backend offline"}</span></div>
-          <div className="messages">{messages.length === 0 && <article className="message assistant"><div className="message-avatar"><Bot size={16} /></div><p>Welcome! Start a new conversation and I’ll help you develop THE OTHER SIDE. Your messages will be saved automatically.</p></article>}{messages.map((message, index) => <article className={`message ${message.role}`} key={message.created_at || index}><div className="message-avatar">{message.role === "assistant" ? <Bot size={16} /> : "You"}</div><p>{message.text}</p></article>)}{busy && <article className="message assistant"><div className="message-avatar"><Bot size={16} /></div><p>Thinking…</p></article>}</div>
+          <div className="messages">{messages.length === 0 && <article className="message assistant"><div className="message-avatar"><Bot size={16} /></div><p>Welcome! Start a new conversation and I’ll help you develop THE OTHER SIDE. Your messages will be saved automatically.</p></article>}{messages.map((message, index) => <article className={`message ${message.role}`} key={message.created_at || index}><div className="message-avatar">{message.role === "assistant" ? <Bot size={16} /> : "You"}</div><div className="message-content"><p>{message.text}</p>{message.role === "assistant" && <button className="copy-message-button" type="button" onClick={() => void copyAssistantMessage(message.text, index)} aria-label={copiedMessage === index ? "Response copied" : "Copy response"} title={copiedMessage === index ? "Copied!" : "Copy response"}>{copiedMessage === index ? <Check size={14} /> : <Copy size={14} />}<span>{copiedMessage === index ? "Copied" : "Copy"}</span></button>}</div></article>)}{busy && <article className="message assistant"><div className="message-avatar"><Bot size={16} /></div><p>Thinking…</p></article>}</div>
           <form className="composer" onSubmit={sendMessage}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={backendOnline ? "Ask about your Unreal project…" : "Waiting for local backend…"} rows={2} disabled={!backendOnline || busy} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button type="submit" aria-label="Send message" disabled={!prompt.trim() || !backendOnline || busy}>{busy ? "…" : <Send size={18} />}</button></form>
           <p className="composer-hint">Enter to send · Shift + Enter for a new line · Saved automatically to this PC</p>
         </section>
