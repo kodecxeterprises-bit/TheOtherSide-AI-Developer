@@ -2,7 +2,7 @@ name: Windows desktop installer
 
 on:
   push:
-    branches: [desktop]
+    branches: [desktop, feat/custom-unreal-editor-bridge]
     paths:
       - "desktop/**"
       - "backend/**"
