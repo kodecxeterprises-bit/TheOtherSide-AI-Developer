@@ -69,6 +69,7 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    let historyLoaded = false;
     const check = async () => {
       try {
         const response = await fetch(`${API}/api/status`);
@@ -77,7 +78,10 @@ export default function App() {
         if (active) {
           setStatus(data);
           if (data.project_path) setProjectPath(data.project_path);
-          await refreshConversations();
+          if (!historyLoaded) {
+            await refreshConversations();
+            historyLoaded = true;
+          }
         }
       } catch {
         if (active) setStatus(null);
