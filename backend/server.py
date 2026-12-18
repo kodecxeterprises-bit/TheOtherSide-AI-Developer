@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 import sqlite3
 import uuid
+import subprocess
+import sys
+import psutil
 from contextlib import contextmanager
 from typing import Iterator
 from datetime import datetime, timezone
@@ -185,6 +188,105 @@ def status():
         "project_path": root,
         "database": "sqlite",
         "database_path": str(DATABASE_PATH),
+    }
+
+
+def find_unreal_editor() -> Path | None:
+    if sys.platform != "win32":
+        return None
+    configured = os.getenv("THE_OTHER_SIDE_UNREAL_EDITOR", "").strip()
+    candidates = []
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    candidates.extend([
+        Path.home() / "Epic Games" / "UE_5.8" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
+        Path("C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"),
+    ])
+    for install_root in (Path.home() / "Epic Games", Path("C:/Program Files/Epic Games")):
+        if install_root.is_dir():
+            candidates.extend(sorted(install_root.glob("UE_*/Engine/Binaries/Win64/UnrealEditor.exe"), reverse=True))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def unreal_editor_process() -> dict | None:
+    try:
+        project_file = (project_root() / "TheOtherSide.uproject").resolve()
+    except Exception:
+        return None
+    expected = str(project_file).casefold()
+    for process in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
+        try:
+            info = process.info
+            if (info.get("name") or "").casefold() != "unrealeditor.exe":
+                continue
+            command_line = " ".join(info.get("cmdline") or []).casefold()
+            if expected in command_line:
+                return {"pid": info["pid"], "editor_path": info.get("exe"), "project_path": str(project_file.parent)}
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    return None
+
+
+@app.get("/api/unreal/status")
+def unreal_status():
+    process = unreal_editor_process()
+    editor = find_unreal_editor()
+    try:
+        root = str(project_root())
+    except Exception:
+        root = None
+    connected = process is not None
+    return {
+        "connected": connected,
+        "pid": process["pid"] if process else None,
+        "editor_path": process["editor_path"] if process else (str(editor) if editor else None),
+        "project_path": process["project_path"] if process else root,
+        "message": "The configured Unreal project is open in Unreal Editor." if connected else (
+            "Unreal Editor executable found. Click Launch to open your project." if editor and root else
+            "Configure your Unreal project first." if not root else
+            "UnrealEditor.exe was not found. Install UE 5.8 under your user Epic Games folder or set THE_OTHER_SIDE_UNREAL_EDITOR."
+        ),
+    }
+
+
+@app.post("/api/unreal/launch")
+def launch_unreal_editor():
+    if sys.platform != "win32":
+        raise HTTPException(status_code=501, detail="Automatic Unreal Editor launching is currently supported on Windows only.")
+    try:
+        root = project_root()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Connect your Unreal project folder before launching the editor.") from exc
+    project_file = root / "TheOtherSide.uproject"
+    if not project_file.is_file():
+        raise HTTPException(status_code=400, detail="The configured folder does not contain TheOtherSide.uproject.")
+    existing = unreal_editor_process()
+    if existing:
+        return {
+            "connected": True, "pid": existing["pid"], "editor_path": existing["editor_path"],
+            "project_path": existing["project_path"], "message": "The configured project is already open in Unreal Editor."
+        }
+    editor = find_unreal_editor()
+    if not editor:
+        raise HTTPException(status_code=404, detail="UnrealEditor.exe was not found. Expected UE_5.8 under your user Epic Games folder or Program Files. Set THE_OTHER_SIDE_UNREAL_EDITOR to its full path if installed elsewhere.")
+    try:
+        creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        process = subprocess.Popen(
+            [str(editor), str(project_file)],
+            cwd=str(root),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creation_flags,
+        )
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Windows could not start Unreal Editor: {exc}") from exc
+    return {
+        "connected": False, "pid": process.pid, "editor_path": str(editor),
+        "project_path": str(root), "message": "Unreal Editor launch requested. Waiting for the project process to appear…"
     }
 
 
