@@ -25,3 +25,18 @@ npm run build
 
 The UI currently provides a chat workspace shell. It does not yet connect to Unreal Engine or execute project changes.
 Never commit API keys or local `.env` files.
+
+
+## Unreal MCP tool discovery (desktop integration)
+
+The desktop backend now includes a configurable MCP stdio client and exposes:
+- `GET /api/unreal/mcp/tools` — starts the configured MCP server, performs MCP initialization, and lists the tools it actually exposes.
+- `POST /api/unreal/mcp/call` — validates a requested tool name against the discovered tool list, then invokes that MCP tool.
+
+Configure the MCP server in the private per-user backend `.env` file (never commit credentials):
+- `THE_OTHER_SIDE_MCP_COMMAND` — executable or absolute path for the MCP server.
+- `THE_OTHER_SIDE_MCP_ARGS` — JSON array of command-line arguments, for example `["--stdio"]`.
+
+The UI's **Discover Unreal MCP tools** action reports the real discovered tool names or a clear configuration/connection error. It does not infer tools from project files. The MCP server must implement the standard newline-delimited MCP stdio transport and be launchable on the same Windows machine.
+
+**Important current boundary:** MCP tool discovery and an explicit backend tool-call API are implemented, but Gemini chat has not yet been wired to dynamically invoke the discovered MCP tools. Blueprint editing is therefore not yet an end-to-end desktop capability. The custom loopback bridge and MCP stdio server are separate integration paths; a running UE-MCP server must be configured explicitly before discovery can succeed.
