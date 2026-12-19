@@ -1,0 +1,31 @@
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+**/bridge.json
+**/*.pem
+**/*.p12
+**/*.keystore
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / desktop builds
+node_modules/
+dist/
+out/
+target/
+
+# Unreal generated data
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.suo
+*.VC.db
+*.VC.VC.opendb

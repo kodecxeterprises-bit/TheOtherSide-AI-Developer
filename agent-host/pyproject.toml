@@ -1,0 +1,13 @@
+[project]
+name = "theothersideai-host"
+version = "3.0.0"
+description = "Local Gemini-first orchestration host for The Other Side AI Developer"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
