@@ -3,6 +3,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/ThreadSafeBool.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "IPAddress.h"
@@ -11,11 +12,8 @@
 #include "Dom/JsonObject.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
-#include "Misc/ScopeLock.h"
-#include "Async/Async.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
-#include "GameFramework/WorldSettings.h"
+#include "Misc/App.h"
+#include "Misc/EngineVersion.h"
 
 namespace
 {
@@ -23,24 +21,33 @@ namespace
     constexpr int32 MaxRequestBytes = 16 * 1024;
     constexpr double ClientTimeoutSeconds = 2.0;
 
-    FString EscapeJson(const FString& Value)
+    FString JsonString(const FString& Value)
     {
-        FString Out;
         TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-        Object->SetStringField(TEXT("value"), Value);
+        Object->SetStringField(TEXT("v"), Value);
         FString Serialized;
-        TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Serialized);
+        const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Serialized);
         FJsonSerializer::Serialize(Object, Writer);
-        const FString Prefix = TEXT("{\"value\":");
-        const FString Suffix = TEXT("}");
-        return Serialized.StartsWith(Prefix) && Serialized.EndsWith(Suffix)
-            ? Serialized.Mid(Prefix.Len(), Serialized.Len() - Prefix.Len() - Suffix.Len())
-            : TEXT("\"\"");
+        return Serialized.Mid(5, Serialized.Len() - 6);
     }
 
-    FString MakeResponse(bool bOk, const FString& BodyFields)
+    FString Response(bool bOk, const FString& Fields)
     {
-        return FString::Printf(TEXT("{\"ok\":%s,%s}\n"), bOk ? TEXT("true") : TEXT("false"), *BodyFields);
+        return FString::Printf(TEXT("{\"ok\":%s,%s}\n"), bOk ? TEXT("true") : TEXT("false"), *Fields);
+    }
+
+    bool ConstantTimeEquals(const FString& A, const FString& B)
+    {
+        FTCHARToUTF8 UA(*A), UB(*B);
+        const int32 MaxLength = FMath::Max(UA.Length(), UB.Length());
+        uint32 Difference = static_cast<uint32>(UA.Length() ^ UB.Length());
+        for (int32 I = 0; I < MaxLength; ++I)
+        {
+            const uint8 CA = I < UA.Length() ? static_cast<uint8>(UA.Get()[I]) : 0;
+            const uint8 CB = I < UB.Length() ? static_cast<uint8>(UB.Get()[I]) : 0;
+            Difference |= static_cast<uint32>(CA ^ CB);
+        }
+        return Difference == 0;
     }
 
     class FBridgeServer final : public FRunnable
@@ -56,7 +63,6 @@ namespace
             Listener = Subsystem->CreateSocket(NAME_Stream, TEXT("TheOtherSideAI loopback listener"), false);
             if (!Listener) return false;
             Listener->SetReuseAddr(true);
-            Listener->SetNonBlocking(false);
             TSharedRef<FInternetAddr> Address = Subsystem->CreateInternetAddr();
             bool bValid = false;
             Address->SetIp(TEXT("127.0.0.1"), bValid);
@@ -90,13 +96,11 @@ namespace
             while (!bStopping)
             {
                 bool bPending = false;
-                if (!Listener || !Listener->WaitForPendingConnection(bPending, FTimespan::FromMilliseconds(250)) || !bPending)
+                if (!Listener || !Listener->WaitForPendingConnection(bPending, FTimespan::FromMilliseconds(200)) || !bPending)
                     continue;
-
                 FSocket* Client = Listener->Accept(TEXT("TheOtherSideAI client"));
                 if (!Client) continue;
                 Client->SetNonBlocking(true);
-                Client->SetRecvErr();
                 HandleClient(Client);
                 Client->Close();
                 ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(Client);
@@ -113,13 +117,12 @@ namespace
         void SendText(FSocket* Client, const FString& Text)
         {
             FTCHARToUTF8 Utf8(*Text);
-            int32 SentTotal = 0;
-            const int32 Total = Utf8.Length();
-            while (SentTotal < Total && !bStopping)
+            int32 Offset = 0;
+            while (Offset < Utf8.Length() && !bStopping)
             {
                 int32 Sent = 0;
-                if (!Client->Send(reinterpret_cast<const uint8*>(Utf8.Get()) + SentTotal, Total - SentTotal, Sent) || Sent <= 0) break;
-                SentTotal += Sent;
+                if (!Client->Send(reinterpret_cast<const uint8*>(Utf8.Get()) + Offset, Utf8.Length() - Offset, Sent) || Sent <= 0) break;
+                Offset += Sent;
             }
         }
 
@@ -144,62 +147,43 @@ namespace
             }
             if (Bytes.Num() == 0 || Bytes.Num() > MaxRequestBytes || !Bytes.Contains(static_cast<uint8>('\n')))
             {
-                SendText(Client, MakeResponse(false, TEXT("\"error\":\"invalid_or_oversized_request\"")));
+                SendText(Client, Response(false, TEXT("\"error\":\"invalid_or_oversized_request\"")));
                 return;
             }
 
-            FString Raw = FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Bytes.GetData())));
+            Bytes.Add(0);
+            FString Raw = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Bytes.GetData()));
             Raw.TrimStartAndEndInline();
             TSharedPtr<FJsonObject> Request;
             const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
             if (!FJsonSerializer::Deserialize(Reader, Request) || !Request.IsValid())
             {
-                SendText(Client, MakeResponse(false, TEXT("\"error\":\"invalid_json\"")));
+                SendText(Client, Response(false, TEXT("\"error\":\"invalid_json\"")));
                 return;
             }
 
             FString SuppliedToken, Command;
-            if (!Request->TryGetStringField(TEXT("token"), SuppliedToken) || !Request->TryGetStringField(TEXT("command"), Command) || !ConstantTimeEquals(SuppliedToken, Token))
+            if (!Request->TryGetStringField(TEXT("token"), SuppliedToken) ||
+                !Request->TryGetStringField(TEXT("command"), Command) ||
+                !ConstantTimeEquals(SuppliedToken, Token))
             {
-                SendText(Client, MakeResponse(false, TEXT("\"error\":\"unauthorized\"")));
+                SendText(Client, Response(false, TEXT("\"error\":\"unauthorized\"")));
                 return;
             }
 
             if (Command == TEXT("ping"))
-            {
-                SendText(Client, MakeResponse(true, TEXT("\"version\":\"3.0.0\",\"service\":\"TheOtherSideAI\"")));
-            }
+                SendText(Client, Response(true, TEXT("\"version\":\"3.0.0\",\"service\":\"TheOtherSideAI\"")));
             else if (Command == TEXT("get_capabilities"))
-            {
-                SendText(Client, MakeResponse(true, TEXT("\"capabilities\":[\"ping\",\"get_capabilities\",\"get_project_info\"],\"execution\":\"read_only\"")));
-            }
+                SendText(Client, Response(true, TEXT("\"capabilities\":[\"ping\",\"get_capabilities\",\"get_project_info\"],\"execution\":\"read_only\"")));
             else if (Command == TEXT("get_project_info"))
             {
-                const FString ProjectName = FApp::GetProjectName();
-                const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-                const FString EngineVersion = FEngineVersion::Current().ToString();
                 const FString Fields = FString::Printf(TEXT("\"project_name\":%s,\"project_dir\":%s,\"engine_version\":%s"),
-                    *EscapeJson(ProjectName), *EscapeJson(ProjectDir), *EscapeJson(EngineVersion));
-                SendText(Client, MakeResponse(true, Fields));
+                    *JsonString(FApp::GetProjectName()),
+                    *JsonString(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir())),
+                    *JsonString(FEngineVersion::Current().ToString()));
+                SendText(Client, Response(true, Fields));
             }
-            else
-            {
-                SendText(Client, MakeResponse(false, TEXT("\"error\":\"unsupported_command\"")));
-            }
-        }
-
-        static bool ConstantTimeEquals(const FString& A, const FString& B)
-        {
-            FTCHARToUTF8 UA(*A), UB(*B);
-            const int32 Max = FMath::Max(UA.Length(), UB.Length());
-            uint8 Difference = static_cast<uint8>(UA.Length() ^ UB.Length());
-            for (int32 Index = 0; Index < Max; ++Index)
-            {
-                const uint8 CA = Index < UA.Length() ? static_cast<uint8>(UA.Get()[Index]) : 0;
-                const uint8 CB = Index < UB.Length() ? static_cast<uint8>(UB.Get()[Index]) : 0;
-                Difference |= CA ^ CB;
-            }
-            return Difference == 0;
+            else SendText(Client, Response(false, TEXT("\"error\":\"unsupported_command\"")));
         }
     };
 }
@@ -219,9 +203,10 @@ public:
         TSharedPtr<FJsonObject> Json;
         const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Config);
         FString Token;
-        if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid() || !Json->TryGetStringField(TEXT("token"), Token) || Token.Len() < 32)
+        if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid() ||
+            !Json->TryGetStringField(TEXT("token"), Token) || Token.Len() < 32)
         {
-            UE_LOG(LogTemp, Error, TEXT("TheOtherSideAI: invalid bridge config; expected a token of at least 32 characters."));
+            UE_LOG(LogTemp, Error, TEXT("TheOtherSideAI: invalid bridge config; token must be at least 32 characters."));
             return;
         }
         Server = MakeUnique<FBridgeServer>(Token);
@@ -232,9 +217,7 @@ public:
         }
         else UE_LOG(LogTemp, Display, TEXT("TheOtherSideAI: authenticated loopback bridge listening on 127.0.0.1:%d"), BridgePort);
     }
-
     void ShutdownModule() override { Server.Reset(); }
-
 private:
     TUniquePtr<FBridgeServer> Server;
 };
