@@ -1,0 +1,16 @@
+{
+  "FileVersion": 3,
+  "Version": 3,
+  "VersionName": "3.0.0",
+  "FriendlyName": "The Other Side AI Developer",
+  "Description": "Authenticated local editor bridge for The Other Side AI Developer.",
+  "Category": "Editor",
+  "CreatedBy": "Kodecx Enterprises",
+  "CanContainContent": false,
+  "IsBetaVersion": true,
+  "Installed": false,
+  "EnabledByDefault": true,
+  "Modules": [
+    { "Name": "TheOtherSideAI", "Type": "Editor", "LoadingPhase": "PostEngineInit" }
+  ]
+}
