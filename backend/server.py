@@ -26,7 +26,7 @@ DATABASE_PATH = CONFIG_DIR / "chat_history.db"
 from google import genai
 from google.genai import types
 from agent.tools import list_project_files, read_project_file, project_root
-from unreal_bridge import configure_bridge, check_bridge
+from unreal_bridge import configure_bridge, check_bridge\nfrom mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.2.0")
 app.add_middleware(
@@ -274,6 +274,38 @@ def configure_unreal_bridge():
         **result,
         "message": "A private bridge secret was created in the project's Saved folder. Install/enable TheOtherSideAI and restart Unreal Editor."
     }
+
+
+class MCPToolRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+@app.get("/api/unreal/mcp/tools")
+def unreal_mcp_tools():
+    try:
+        return list_mcp_tools()
+    except MCPConfigurationError as exc:
+        return {"connected": False, "tool_count": 0, "tools": [], "message": str(exc)}
+    except Exception as exc:
+        return {"connected": False, "tool_count": 0, "tools": [], "message": f"Unreal MCP discovery failed: {exc}"}
+
+
+@app.post("/api/unreal/mcp/call")
+def unreal_mcp_call(request: MCPToolRequest):
+    try:
+        available = list_mcp_tools()
+        matches = [tool for tool in available.get("tools", []) if tool.get("name") == request.name]
+        if not matches:
+            raise HTTPException(status_code=404, detail="That tool is not exposed by the configured Unreal MCP server.")
+        result = call_mcp_tool(request.name, request.arguments)
+        return {"ok": True, "tool": request.name, "result": result}
+    except MCPConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Unreal MCP tool call failed: {exc}") from exc
 
 
 @app.post("/api/unreal/launch")
