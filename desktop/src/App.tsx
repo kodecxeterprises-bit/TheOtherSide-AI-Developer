@@ -21,7 +21,7 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState("");
   const [unrealStatus, setUnrealStatus] = useState<UnrealStatus>({ connected: false, pid: null, editor_path: null, project_path: null, message: "Checking for Unreal Editor…" });
-  const [launchingEditor, setLaunchingEditor] = useState(false);
+  const [launchingEditor, setLaunchingEditor] = useState(false);\n  const [mcpTools, setMcpTools] = useState<string[]>([]);\n  const [mcpMessage, setMcpMessage] = useState("Unreal MCP tools have not been discovered yet.");\n  const [checkingMcp, setCheckingMcp] = useState(false);
   const [copiedMessage, setCopiedMessage] = useState<number | null>(null);
 
   async function refreshConversations(preferredId?: string) {
@@ -105,6 +105,23 @@ export default function App() {
       setUnrealStatus(await response.json() as UnrealStatus);
     } catch {
       setUnrealStatus({ connected: false, pid: null, editor_path: null, project_path: null, message: "Unreal status service unavailable." });
+    }
+  }
+
+  async function discoverUnrealMcpTools() {
+    setCheckingMcp(true);
+    try {
+      const response = await fetch(`${API}/api/unreal/mcp/tools`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "MCP discovery failed.");
+      const names = (data.tools || []).map((tool: { name?: string }) => tool.name || "Unnamed tool");
+      setMcpTools(names);
+      setMcpMessage(data.connected ? `Connected to MCP server · ${names.length} tools discovered` : (data.message || "No MCP server connected."));
+    } catch (error) {
+      setMcpMessage(error instanceof Error ? error.message : "MCP discovery failed.");
+      setMcpTools([]);
+    } finally {
+      setCheckingMcp(false);
     }
   }
 
@@ -264,6 +281,13 @@ export default function App() {
             </span>
             <small>{unrealStatus.integration_message || "Install the custom plugin and configure its local bridge."}</small>
             {unrealStatus.integration_capabilities?.length ? <small>Capabilities: {unrealStatus.integration_capabilities.join(", ")}</small> : null}
+          </div>
+          <div className="mcp-discovery">
+            <button className="launch-editor-button secondary" onClick={() => void discoverUnrealMcpTools()} disabled={!backendOnline || checkingMcp}>
+              <Code2 size={15} /> {checkingMcp ? "Discovering tools…" : "Discover Unreal MCP tools"}
+            </button>
+            <small>{mcpMessage}</small>
+            {mcpTools.length > 0 && <small>Available tools: {mcpTools.join(", ")}</small>}
           </div>
           <div className="unreal-panel-actions">
             <button className="launch-editor-button secondary" onClick={() => void configureUnrealBridge()} disabled={!backendOnline || !status?.project_configured}>
