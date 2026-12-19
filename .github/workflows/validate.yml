@@ -6,12 +6,6 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
-    inputs:
-      run_unreal_build:
-        description: "Run the Unreal build on the configured self-hosted UE 5.8 runner"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -29,27 +23,3 @@ jobs:
           python-version: "3.12"
       - name: Validate repository structure and contracts
         run: python scripts/validate_repo.py
-
-  unreal-build:
-    name: Unreal Engine 5.8 build (self-hosted)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_unreal_build == true }}
-    runs-on: [self-hosted, Windows, ue-5.8]
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Verify Unreal installation
-        shell: pwsh
-        run: |
-          $engine = "C:\Users\HP\Epic Games\UE_5.8"
-          if (-not (Test-Path "$engine\Engine\Build\BatchFiles\Build.bat")) {
-            throw "Unreal Engine 5.8 was not found at the configured runner path."
-          }
-          Write-Host "Unreal Engine 5.8 build tool found."
-      - name: Build project
-        shell: pwsh
-        run: |
-          $uproject = Get-ChildItem -Path . -Filter "*.uproject" -Recurse | Select-Object -First 1
-          if (-not $uproject) { throw "No .uproject file found in this checkout." }
-          $engine = "C:\Users\HP\Epic Games\UE_5.8"
-          & "$engine\Engine\Build\BatchFiles\Build.bat" UnrealEditor Win64 Development "-Project=$($uproject.FullName)" -WaitMutex -NoHotReloadFromIDE
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
