@@ -21,7 +21,10 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState("");
   const [unrealStatus, setUnrealStatus] = useState<UnrealStatus>({ connected: false, pid: null, editor_path: null, project_path: null, message: "Checking for Unreal Editor…" });
-  const [launchingEditor, setLaunchingEditor] = useState(false);\n  const [mcpTools, setMcpTools] = useState<string[]>([]);\n  const [mcpMessage, setMcpMessage] = useState("Unreal MCP tools have not been discovered yet.");\n  const [checkingMcp, setCheckingMcp] = useState(false);
+  const [launchingEditor, setLaunchingEditor] = useState(false);
+  const [mcpTools, setMcpTools] = useState<string[]>([]);
+  const [mcpMessage, setMcpMessage] = useState("Unreal MCP tools have not been discovered yet.");
+  const [checkingMcp, setCheckingMcp] = useState(false);
   const [copiedMessage, setCopiedMessage] = useState<number | null>(null);
 
   async function refreshConversations(preferredId?: string) {
