@@ -1,71 +1,36 @@
 # Unreal Bridge Protocol
 
 ## Transport
-
 - TCP on IPv4 loopback only: `127.0.0.1:47831`.
-- One UTF-8 JSON object per connection, terminated by a newline.
-- One JSON response followed by a newline, then the server closes the connection.
-- Requests and responses must be bounded. Initial request limit: 8 KiB; response limit should also be bounded.
-- The bridge token is read from the local project config at runtime and must never be logged or committed.
+- One UTF-8 JSON object per connection, terminated by newline.
+- One JSON response followed by newline, then connection close.
+- Request maximum: 16 KiB; client receive deadline: 2 seconds.
+- Token is loaded from `Saved/Config/TheOtherSideAI/bridge.json` and must never be logged or committed.
 
-## Request envelope
-
+## Request
 ```json
-{
-  "token": "<local-secret>",
-  "request_id": "optional-client-generated-id",
-  "command": "ping",
-  "args": {}
-}
+{"token":"<local-secret>","command":"ping"}
 ```
 
-## Response envelope
-
-Success:
-
+## Response
 ```json
-{
-  "ok": true,
-  "request_id": "optional-client-generated-id",
-  "data": {}
-}
+{"ok":true,"version":"3.0.0","service":"TheOtherSideAI"}
 ```
 
-Failure:
+## Implemented read-only commands
+- `ping`: returns plugin identity and version.
+- `get_capabilities`: lists the read-only commands currently exposed.
+- `get_project_info`: returns project name, absolute project directory and engine version.
 
-```json
-{
-  "ok": false,
-  "request_id": "optional-client-generated-id",
-  "error": {
-    "code": "invalid_request",
-    "message": "A concise safe explanation"
-  }
-}
-```
+## Security
+- Reject missing, invalid, oversized and stalled requests.
+- Compare tokens without logging them or including them in errors.
+- Validate JSON field presence and type before use.
+- Decode UTF-8 from a bounded, received byte buffer.
+- Bind only to IPv4 loopback; never expose this bridge on a LAN or public interface.
+- No arbitrary command execution, file writes, Python execution or Blueprint mutation.
+- Keep future UObject/editor operations on the Unreal game thread.
+- Do not advertise a capability until it is implemented and verified.
 
-## Initial read-only commands
-
-### ping
-Returns plugin identity, protocol version and supported capability names.
-
-### get_capabilities
-Returns a machine-readable list of commands and whether they are read-only or mutating.
-
-### get_project_info
-Returns project name, project directory, project file path when available, engine version and whether the editor is running as a commandlet. It must not return secrets or environment variables.
-
-## Security and parsing rules
-
-- Reject missing, invalid or oversized requests.
-- Compare the supplied token without including either token in logs or error responses.
-- Do not use unchecked JSON field getters on untrusted input; check field existence and type.
-- Decode UTF-8 using the actual received byte count, not a null-terminated assumption.
-- Enforce a per-client receive deadline and close stalled clients.
-- Do not accept arbitrary filesystem paths or arbitrary code in this protocol.
-- Keep editor object access on the Unreal game thread.
-- Do not add a command to the advertised capabilities until it is implemented and tested.
-
-## Compatibility
-
-The protocol is versioned independently from the Unreal plugin version. Clients should inspect `ping` or `get_capabilities` before using optional commands.
+The bridge is a deliberately read-only 3.0 foundation. Editor mutation tools require per-action
+allowlists, user approval, transactions/undo, backups and automated verification.
