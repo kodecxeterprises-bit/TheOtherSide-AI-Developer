@@ -1,6 +1,14 @@
 from __future__ import annotations
 
 import os
+import sqlite3
+import uuid
+import subprocess
+import sys
+import psutil
+from contextlib import contextmanager
+from typing import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -13,17 +21,19 @@ CONFIG_DIR = Path(os.getenv("THE_OTHER_SIDE_CONFIG_DIR", Path.home() / "AppData"
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 load_dotenv(CONFIG_DIR / ".env", override=False)
 load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
+DATABASE_PATH = CONFIG_DIR / "chat_history.db"
 
 from google import genai
 from google.genai import types
 from agent.tools import list_project_files, read_project_file, project_root
+from unreal_bridge import configure_bridge, check_bridge
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.1.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -57,7 +67,81 @@ FUNCTION_DECLARATIONS = [
     ),
 ]
 TOOL = types.Tool(function_declarations=FUNCTION_DECLARATIONS)
-SESSIONS: dict[str, list[Any]] = {}
+
+
+@contextmanager
+def db_connection() -> Iterator[sqlite3.Connection]:
+    connection = sqlite3.connect(DATABASE_PATH, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA journal_mode = WAL")
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def initialize_database() -> None:
+    with db_connection() as db:
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_messages_conversation_created
+                ON messages(conversation_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_conversations_updated
+                ON conversations(updated_at DESC);
+        """)
+
+
+initialize_database()
+
+
+def ensure_conversation(conversation_id: str) -> None:
+    with db_connection() as db:
+        exists = db.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+        if not exists:
+            timestamp = now_iso()
+            db.execute(
+                "INSERT INTO conversations(id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (conversation_id, "New chat", timestamp, timestamp),
+            )
+
+
+def save_message(conversation_id: str, role: str, content: str) -> None:
+    timestamp = now_iso()
+    with db_connection() as db:
+        db.execute(
+            "INSERT INTO messages(id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), conversation_id, role, content, timestamp),
+        )
+        db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (timestamp, conversation_id))
+        if role == "user":
+            title = content.strip().replace("\\n", " ")[:54]
+            if len(content.strip()) > 54:
+                title += "…"
+            db.execute(
+                "UPDATE conversations SET title = CASE WHEN title = 'New chat' THEN ? ELSE title END WHERE id = ?",
+                (title or "New chat", conversation_id),
+            )
 
 
 class ChatRequest(BaseModel):
@@ -71,6 +155,14 @@ class SettingsRequest(BaseModel):
 
 class ApiKeyRequest(BaseModel):
     api_key: str = Field(min_length=10, max_length=500)
+
+
+class ConversationCreate(BaseModel):
+    title: str = Field(default="New chat", max_length=100)
+
+
+class ConversationRename(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
 
 
 def _client():
@@ -95,7 +187,189 @@ def status():
         "gemini_configured": key_configured,
         "project_configured": project_configured,
         "project_path": root,
+        "database": "sqlite",
+        "database_path": str(DATABASE_PATH),
     }
+
+
+def find_unreal_editor() -> Path | None:
+    if sys.platform != "win32":
+        return None
+    configured = os.getenv("THE_OTHER_SIDE_UNREAL_EDITOR", "").strip()
+    candidates = []
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    candidates.extend([
+        Path.home() / "Epic Games" / "UE_5.8" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
+        Path("C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"),
+    ])
+    for install_root in (Path.home() / "Epic Games", Path("C:/Program Files/Epic Games")):
+        if install_root.is_dir():
+            candidates.extend(sorted(install_root.glob("UE_*/Engine/Binaries/Win64/UnrealEditor.exe"), reverse=True))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def unreal_editor_process() -> dict | None:
+    try:
+        project_file = (project_root() / "TheOtherSide.uproject").resolve()
+    except Exception:
+        return None
+    expected = str(project_file).casefold()
+    for process in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
+        try:
+            info = process.info
+            if (info.get("name") or "").casefold() != "unrealeditor.exe":
+                continue
+            command_line = " ".join(info.get("cmdline") or []).casefold()
+            if expected in command_line:
+                return {"pid": info["pid"], "editor_path": info.get("exe"), "project_path": str(project_file.parent)}
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    return None
+
+
+@app.get("/api/unreal/status")
+def unreal_status():
+    process = unreal_editor_process()
+    editor = find_unreal_editor()
+    try:
+        root = str(project_root())
+    except Exception:
+        root = None
+    connected = process is not None
+    integration = check_bridge(Path(root)) if root else {
+        "connected": False, "configured": False, "message": "Configure your Unreal project first.", "capabilities": []
+    }
+    return {
+        "connected": connected,
+        "editor_connected": connected,
+        "integration_connected": integration["connected"],
+        "integration_configured": integration["configured"],
+        "integration_message": integration["message"],
+        "integration_plugin": integration.get("plugin"),
+        "integration_version": integration.get("version"),
+        "integration_capabilities": integration.get("capabilities", []),
+        "pid": process["pid"] if process else None,
+        "editor_path": process["editor_path"] if process else (str(editor) if editor else None),
+        "project_path": process["project_path"] if process else root,
+        "message": "The configured Unreal project is open in Unreal Editor." if connected else (
+            "Unreal Editor executable found. Click Launch to open your project." if editor and root else
+            "Configure your Unreal project first." if not root else
+            "UnrealEditor.exe was not found. Install UE 5.8 under your user Epic Games folder or set THE_OTHER_SIDE_UNREAL_EDITOR."
+        ),
+    }
+
+
+@app.post("/api/unreal/bridge/configure")
+def configure_unreal_bridge():
+    try:
+        root = project_root()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Connect your Unreal project folder before configuring the AI integration.") from exc
+    result = configure_bridge(root)
+    return {
+        **result,
+        "message": "A private bridge secret was created in the project's Saved folder. Install/enable TheOtherSideAI and restart Unreal Editor."
+    }
+
+
+@app.post("/api/unreal/launch")
+def launch_unreal_editor():
+    if sys.platform != "win32":
+        raise HTTPException(status_code=501, detail="Automatic Unreal Editor launching is currently supported on Windows only.")
+    try:
+        root = project_root()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Connect your Unreal project folder before launching the editor.") from exc
+    project_file = root / "TheOtherSide.uproject"
+    if not project_file.is_file():
+        raise HTTPException(status_code=400, detail="The configured folder does not contain TheOtherSide.uproject.")
+    existing = unreal_editor_process()
+    if existing:
+        return {
+            "connected": True, "pid": existing["pid"], "editor_path": existing["editor_path"],
+            "project_path": existing["project_path"], "message": "The configured project is already open in Unreal Editor."
+        }
+    editor = find_unreal_editor()
+    if not editor:
+        raise HTTPException(status_code=404, detail="UnrealEditor.exe was not found. Expected UE_5.8 under your user Epic Games folder or Program Files. Set THE_OTHER_SIDE_UNREAL_EDITOR to its full path if installed elsewhere.")
+    try:
+        creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        process = subprocess.Popen(
+            [str(editor), str(project_file)],
+            cwd=str(root),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creation_flags,
+        )
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Windows could not start Unreal Editor: {exc}") from exc
+    return {
+        "connected": False, "pid": process.pid, "editor_path": str(editor),
+        "project_path": str(root), "message": "Unreal Editor launch requested. Waiting for the project process to appear…"
+    }
+
+
+@app.get("/api/conversations")
+def list_conversations():
+    with db_connection() as db:
+        rows = db.execute(
+            """SELECT c.id, c.title, c.created_at, c.updated_at,
+                      (SELECT content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS preview
+               FROM conversations c ORDER BY c.updated_at DESC"""
+        ).fetchall()
+    return {"conversations": [dict(row) for row in rows]}
+
+
+@app.post("/api/conversations")
+def create_conversation(request: ConversationCreate):
+    conversation_id = str(uuid.uuid4())
+    timestamp = now_iso()
+    title = request.title.strip() or "New chat"
+    with db_connection() as db:
+        db.execute(
+            "INSERT INTO conversations(id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (conversation_id, title, timestamp, timestamp),
+        )
+    return {"id": conversation_id, "title": title, "created_at": timestamp, "updated_at": timestamp}
+
+
+@app.get("/api/conversations/{conversation_id}/messages")
+def get_messages(conversation_id: str):
+    with db_connection() as db:
+        exists = db.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        rows = db.execute(
+            "SELECT id, role, content AS text, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid",
+            (conversation_id,),
+        ).fetchall()
+    return {"messages": [dict(row) for row in rows]}
+
+
+@app.patch("/api/conversations/{conversation_id}")
+def rename_conversation(conversation_id: str, request: ConversationRename):
+    with db_connection() as db:
+        cursor = db.execute(
+            "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+            (request.title.strip(), now_iso(), conversation_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+    return {"ok": True}
+
+
+@app.delete("/api/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str):
+    with db_connection() as db:
+        cursor = db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+    return {"ok": True}
 
 
 @app.get("/api/project")
@@ -117,7 +391,7 @@ def save_settings(request: ApiKeyRequest):
                 existing[k.strip()] = v.strip()
     existing["GEMINI_API_KEY"] = request.api_key.strip()
     existing.setdefault("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    env_path.write_text("\\n".join(f"{k}={v}" for k, v in existing.items()) + "\\n", encoding="utf-8")
+    env_path.write_text("\n".join(f"{k}={v}" for k, v in existing.items()) + "\n", encoding="utf-8")
     os.environ["GEMINI_API_KEY"] = request.api_key.strip()
     return {"saved": True, "gemini_configured": True}
 
@@ -142,9 +416,20 @@ def set_project(request: SettingsRequest):
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
-    client = _client()
-    history = SESSIONS.setdefault(request.session_id, [])
+    conversation_id = request.session_id
+    ensure_conversation(conversation_id)
+    with db_connection() as db:
+        saved = db.execute(
+            "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid",
+            (conversation_id,),
+        ).fetchall()
+    history = [
+        types.Content(role="user" if row["role"] == "user" else "model", parts=[types.Part(text=row["content"])])
+        for row in saved
+    ]
+    save_message(conversation_id, "user", request.message)
     history.append(types.Content(role="user", parts=[types.Part(text=request.message)]))
+    client = _client()
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     try:
         for _ in range(5):
@@ -164,7 +449,8 @@ def chat(request: ChatRequest):
             function_calls = [part.function_call for part in (model_content.parts or []) if part.function_call]
             if not function_calls:
                 answer = response.text or "I couldn't generate a text response. Please try again."
-                return {"reply": answer, "session_id": request.session_id}
+                save_message(conversation_id, "assistant", answer)
+                return {"reply": answer, "session_id": conversation_id}
             function_responses = []
             for call in function_calls:
                 args = dict(call.args or {})
@@ -179,18 +465,21 @@ def chat(request: ChatRequest):
                     result = {"error": str(exc)}
                 function_responses.append(types.Part.from_function_response(name=call.name, response=result))
             history.append(types.Content(role="user", parts=function_responses))
-        return {"reply": "I reached the tool-call limit for this turn. Please narrow the request and try again.", "session_id": request.session_id}
+        answer = "I reached the tool-call limit for this turn. Please narrow the request and try again."
+        save_message(conversation_id, "assistant", answer)
+        return {"reply": answer, "session_id": conversation_id}
     except HTTPException:
         raise
     except Exception as exc:
-        if history and history[-1].role == "user":
-            history.pop()
+        save_message(conversation_id, "assistant", f"Request failed: {exc}")
         raise HTTPException(status_code=502, detail=f"Gemini request failed: {exc}") from exc
 
 
 @app.post("/api/reset")
 def reset_session(session_id: str = "default"):
-    SESSIONS.pop(session_id, None)
+    with db_connection() as db:
+        db.execute("DELETE FROM messages WHERE conversation_id = ?", (session_id,))
+        db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now_iso(), session_id))
     return {"ok": True}
 
 
