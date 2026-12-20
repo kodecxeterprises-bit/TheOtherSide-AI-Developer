@@ -234,6 +234,7 @@ def find_unreal_editor() -> Path | None:
     home = Path.home()
     candidates.extend([
         home / "Epic Games" / "UE_5.8" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
+        home / "Favorites" / "Epic Games" / "UE_5.8" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
         home / "Epic Games" / "UE_5.8.4" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
         Path("C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"),
         Path("C:/Program Files/Epic Games/UE_5.8.4/Engine/Binaries/Win64/UnrealEditor.exe"),
