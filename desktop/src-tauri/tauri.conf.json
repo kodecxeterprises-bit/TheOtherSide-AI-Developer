@@ -32,7 +32,8 @@
     "shortDescription": "AI development workspace for THE OTHER SIDE",
     "category": "DeveloperTool",
     "resources": {
-      "resources/backend/the-other-side-backend.exe": "backend/the-other-side-backend.exe"
+      "resources/backend/the-other-side-backend.exe": "backend/the-other-side-backend.exe",
+      "../../unreal-plugin": "unreal-plugin"
     }
   }
 }
