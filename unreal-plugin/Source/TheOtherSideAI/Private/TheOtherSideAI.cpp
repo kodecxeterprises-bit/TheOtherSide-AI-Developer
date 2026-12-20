@@ -80,15 +80,16 @@ namespace
                 FSocket* Client = Listener->Accept(TEXT("TheOtherSideAIClient"));
                 if (!Client) continue;
                 Client->SetNonBlocking(false);
-                Client->SetReceiveTimeout(2000);
 
                 uint8 Buffer[MaxRequestBytes + 1] = {};
                 int32 BytesRead = 0;
                 FString Request;
                 while (!bStopRequested && Request.Len() < MaxRequestBytes)
                 {
+                    BytesRead = 0;
                     if (!Client->Recv(Buffer, MaxRequestBytes, BytesRead, ESocketReceiveFlags::None) || BytesRead <= 0)
                         break;
+                    Buffer[BytesRead] = 0;
                     Request += FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Buffer)));
                     if (Request.Contains(TEXT("\n"))) break;
                 }
