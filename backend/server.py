@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import json
+import shutil
 import sqlite3
 import uuid
 import subprocess
@@ -319,6 +320,53 @@ def unreal_status():
             "Configure your Unreal project first." if not root else
             "UnrealEditor.exe was not found. Install UE 5.8 under your user Epic Games folder or set THE_OTHER_SIDE_UNREAL_EDITOR."
         ),
+    }
+
+
+@app.post("/api/unreal/bridge/install")
+def install_unreal_bridge_plugin():
+    """Install the bundled first-party bridge plugin into the connected project."""
+    try:
+        root = project_root()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Connect your Unreal project folder first.") from exc
+
+    configured_source = os.getenv("THE_OTHER_SIDE_PLUGIN_SOURCE", "").strip()
+    source = Path(configured_source).expanduser() if configured_source else (
+        Path(__file__).resolve().parent.parent / "unreal-plugin"
+    )
+    if not source.is_dir() or not (source / "TheOtherSideAI.uplugin").is_file():
+        raise HTTPException(
+            status_code=503,
+            detail="The bundled TheOtherSideAI plugin files were not found. Rebuild the desktop installer with plugin resources included.",
+        )
+
+    plugins_dir = root / "Plugins"
+    destination = plugins_dir / "TheOtherSideAI"
+    staging = plugins_dir / ".TheOtherSideAI.installing"
+    backup = None
+    try:
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        if staging.exists():
+            shutil.rmtree(staging)
+        shutil.copytree(source, staging, ignore=shutil.ignore_patterns(".git", "Binaries", "Intermediate", "Saved"))
+        if destination.exists():
+            backup = plugins_dir / "TheOtherSideAI.backup"
+            if backup.exists():
+                backup = plugins_dir / "TheOtherSideAI.backup-" + Path(now_iso().replace(":", "").replace("+", "-"))
+            destination.replace(backup)
+        staging.replace(destination)
+    except OSError as exc:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"Could not install the Unreal plugin: {exc}") from exc
+
+    return {
+        "installed": True,
+        "plugin_path": str(destination),
+        "backup_path": str(backup) if backup else None,
+        "restart_required": True,
+        "message": "TheOtherSideAI plugin installed. Configure the AI bridge, then restart Unreal Editor.",
     }
 
 
