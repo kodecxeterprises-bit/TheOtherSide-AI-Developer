@@ -6,12 +6,14 @@ on:
     paths:
       - "desktop/**"
       - "backend/**"
+      - "unreal-plugin/**"
       - ".github/workflows/windows-desktop.yml"
   pull_request:
     branches: [desktop]
     paths:
       - "desktop/**"
       - "backend/**"
+      - "unreal-plugin/**"
       - ".github/workflows/windows-desktop.yml"
   workflow_dispatch:
 
