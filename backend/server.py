@@ -353,7 +353,7 @@ def install_unreal_bridge_plugin():
         if destination.exists():
             backup = plugins_dir / "TheOtherSideAI.backup"
             if backup.exists():
-                backup = plugins_dir / "TheOtherSideAI.backup-" + Path(now_iso().replace(":", "").replace("+", "-"))
+                backup = plugins_dir / f"TheOtherSideAI.backup-{now_iso().replace(chr(58), chr(45)).replace(chr(43), chr(45))}"
             destination.replace(backup)
         staging.replace(destination)
     except OSError as exc:
