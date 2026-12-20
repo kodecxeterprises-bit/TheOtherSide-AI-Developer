@@ -26,7 +26,8 @@ DATABASE_PATH = CONFIG_DIR / "chat_history.db"
 from google import genai
 from google.genai import types
 from agent.tools import list_project_files, read_project_file, project_root
-from unreal_bridge import configure_bridge, check_bridge\nfrom mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
+from unreal_bridge import configure_bridge, check_bridge
+from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.2.0")
 app.add_middleware(
