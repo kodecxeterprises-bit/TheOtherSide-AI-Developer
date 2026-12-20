@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import sqlite3
 import uuid
 import subprocess
@@ -193,25 +194,82 @@ def status():
     }
 
 
+def _editor_executable(candidate: Path) -> Path | None:
+    """Accept either UnrealEditor.exe or an Unreal installation root."""
+    candidate = candidate.expanduser()
+    if candidate.is_dir():
+        candidate = candidate / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
+    return candidate.resolve() if candidate.is_file() else None
+
+
+def _epic_manifest_editor_paths() -> list[Path]:
+    """Read Epic Games Launcher's install manifests; these are authoritative across drive letters."""
+    paths: list[Path] = []
+    program_data = Path(os.getenv("PROGRAMDATA", "C:/ProgramData"))
+    manifest_dir = program_data / "Epic" / "EpicGamesLauncher" / "Data" / "Manifests"
+    if not manifest_dir.is_dir():
+        return paths
+    for manifest in manifest_dir.glob("*.item"):
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+            app_name = str(data.get("AppName", "")).casefold()
+            install_location = data.get("InstallLocation")
+            if install_location and ("unreal" in app_name or app_name.startswith("ue_")):
+                paths.append(Path(install_location) / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe")
+        except (OSError, ValueError, TypeError):
+            continue
+    return paths
+
+
 def find_unreal_editor() -> Path | None:
     if sys.platform != "win32":
         return None
-    configured = os.getenv("THE_OTHER_SIDE_UNREAL_EDITOR", "").strip()
-    candidates = []
-    if configured:
-        candidates.append(Path(configured).expanduser())
-    candidates.extend([
-        Path.home() / "Epic Games" / "UE_5.8" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
-        Path("C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"),
-    ])
-    for install_root in (Path.home() / "Epic Games", Path("C:/Program Files/Epic Games")):
-        if install_root.is_dir():
-            candidates.extend(sorted(install_root.glob("UE_*/Engine/Binaries/Win64/UnrealEditor.exe"), reverse=True))
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-    return None
 
+    candidates: list[Path] = []
+    configured = os.getenv("THE_OTHER_SIDE_UNREAL_EDITOR", "").strip()
+    if configured:
+        candidates.append(Path(configured))
+
+    home = Path.home()
+    candidates.extend([
+        home / "Epic Games" / "UE_5.8" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
+        home / "Epic Games" / "UE_5.8.4" / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe",
+        Path("C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"),
+        Path("C:/Program Files/Epic Games/UE_5.8.4/Engine/Binaries/Win64/UnrealEditor.exe"),
+    ])
+
+    # Epic Launcher manifests also find installs on non-C: drives and custom folders.
+    candidates.extend(_epic_manifest_editor_paths())
+
+    install_roots = [
+        home / "Epic Games",
+        Path("C:/Program Files/Epic Games"),
+        Path("C:/Epic Games"),
+        Path("D:/Epic Games"),
+        Path("D:/Program Files/Epic Games"),
+    ]
+    for install_root in install_roots:
+        if install_root.is_dir():
+            try:
+                candidates.extend(
+                    install_root.glob("UE_*/Engine/Binaries/Win64/UnrealEditor.exe")
+                )
+            except OSError:
+                continue
+
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            resolved = _editor_executable(candidate)
+            if resolved is None:
+                continue
+            key = str(resolved).casefold()
+            if key not in seen:
+                seen.add(key)
+                return resolved
+        except (OSError, RuntimeError):
+            continue
+    return None
 
 def unreal_editor_process() -> dict | None:
     try:
