@@ -128,6 +128,18 @@ export default function App() {
     }
   }
 
+  async function installUnrealBridgePlugin() {
+    try {
+      const response = await fetch(`${API}/api/unreal/bridge/install`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not install the Unreal plugin.");
+      setSetupMessage(data.message || "Plugin installed. Configure the bridge and restart Unreal Editor.");
+      await checkUnrealStatus();
+    } catch (error) {
+      setSetupMessage(error instanceof Error ? error.message : "Could not install the Unreal plugin.");
+    }
+  }
+
   async function configureUnrealBridge() {
     try {
       const response = await fetch(`${API}/api/unreal/bridge/configure`, { method: "POST" });
@@ -293,6 +305,7 @@ export default function App() {
             {mcpTools.length > 0 && <small>Available tools: {mcpTools.join(", ")}</small>}
           </div>
           <div className="unreal-panel-actions">
+            <button className="launch-editor-button secondary" onClick={() => void installUnrealBridgePlugin()} disabled={!backendOnline || !status?.project_configured}>Install AI plugin</button>
             <button className="launch-editor-button secondary" onClick={() => void configureUnrealBridge()} disabled={!backendOnline || !status?.project_configured}>
               <ShieldCheck size={15} /> Configure AI bridge
             </button>
