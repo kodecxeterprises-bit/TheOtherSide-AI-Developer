@@ -32,6 +32,7 @@ pub fn run() {
                     let mut command = Command::new(&backend_path);
                     command
                         .env("THE_OTHER_SIDE_CONFIG_DIR", &config_dir)
+                        .env("THE_OTHER_SIDE_PLUGIN_SOURCE", resource_dir.join("unreal-plugin"))
                         .stdin(Stdio::null())
                         .stdout(Stdio::from(log_file))
                         .stderr(Stdio::from(stderr));
