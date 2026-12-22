@@ -233,7 +233,8 @@ namespace
             ParentClass, Package, FName(*AssetNameString), BPTYPE_Normal, FName(TEXT("TheOtherSideAI")));
         if (!Blueprint)
             return MakeError(TEXT("Unreal failed to create the Blueprint asset."));
-        FAssetRegistryModule::Get().AssetCreated(Blueprint);
+        FAssetRegistryModule& RegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+        RegistryModule.Get().AssetCreated(Blueprint);
         Blueprint->MarkPackageDirty();
         FKismetEditorUtilities::CompileBlueprint(Blueprint);
         TArray<UPackage*> PackagesToSave;
