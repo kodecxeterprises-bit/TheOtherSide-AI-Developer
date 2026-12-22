@@ -227,52 +227,55 @@ namespace
         }
         Result->SetArrayField(TEXT("variables"), Variables);
 
-        TArray<UEdGraph*> Graphs;
-        Graphs.Append(Blueprint->UbergraphPages);
-        Graphs.Append(Blueprint->FunctionGraphs);
-        Graphs.Append(Blueprint->MacroGraphs);
-        Graphs.Append(Blueprint->DelegateSignatureGraphs);
         TArray<TSharedPtr<FJsonValue>> GraphItems;
-        for (UEdGraph* Graph : Graphs)
+        auto AppendGraphs = [&GraphItems](const auto& SourceGraphs)
         {
-            if (!IsValid(Graph)) continue;
-            TSharedPtr<FJsonObject> GraphItem = MakeShared<FJsonObject>();
-            GraphItem->SetStringField(TEXT("name"), Graph->GetName());
-            GraphItem->SetStringField(TEXT("schema"), Graph->GetSchema() ? Graph->GetSchema()->GetClass()->GetName() : FString());
-            TArray<TSharedPtr<FJsonValue>> Nodes;
-            for (UEdGraphNode* Node : Graph->Nodes)
+            for (const auto& GraphReference : SourceGraphs)
             {
-                if (!IsValid(Node)) continue;
-                TSharedPtr<FJsonObject> NodeItem = MakeShared<FJsonObject>();
-                NodeItem->SetStringField(TEXT("name"), Node->GetName());
-                NodeItem->SetStringField(TEXT("class"), Node->GetClass()->GetPathName());
-                NodeItem->SetStringField(TEXT("title"), Node->GetNodeTitle(ENodeTitleType::ListView).ToString());
-                NodeItem->SetStringField(TEXT("guid"), Node->NodeGuid.ToString());
-                NodeItem->SetNumberField(TEXT("x"), Node->NodePosX);
-                NodeItem->SetNumberField(TEXT("y"), Node->NodePosY);
-                TArray<TSharedPtr<FJsonValue>> Pins;
-                for (UEdGraphPin* Pin : Node->Pins)
+                UEdGraph* Graph = GraphReference;
+                if (!IsValid(Graph)) continue;
+                TSharedPtr<FJsonObject> GraphItem = MakeShared<FJsonObject>();
+                GraphItem->SetStringField(TEXT("name"), Graph->GetName());
+                GraphItem->SetStringField(TEXT("schema"), Graph->GetSchema() ? Graph->GetSchema()->GetClass()->GetName() : FString());
+                TArray<TSharedPtr<FJsonValue>> Nodes;
+                for (UEdGraphNode* Node : Graph->Nodes)
                 {
-                    if (!IsValid(Pin)) continue;
-                    TSharedPtr<FJsonObject> PinItem = MakeShared<FJsonObject>();
-                    PinItem->SetStringField(TEXT("name"), Pin->PinName.ToString());
-                    PinItem->SetStringField(TEXT("direction"), Pin->Direction == EGPD_Input ? TEXT("input") : TEXT("output"));
-                    PinItem->SetStringField(TEXT("category"), Pin->PinType.PinCategory.ToString());
-                    PinItem->SetStringField(TEXT("subcategory"), Pin->PinType.PinSubCategory.ToString());
-                    PinItem->SetStringField(TEXT("default_value"), Pin->DefaultValue);
-                    PinItem->SetNumberField(TEXT("links"), Pin->LinkedTo.Num());
-                    Pins.Add(MakeShared<FJsonValueObject>(PinItem));
-                    if (Pins.Num() >= 64) break;
+                    if (!IsValid(Node)) continue;
+                    TSharedPtr<FJsonObject> NodeItem = MakeShared<FJsonObject>();
+                    NodeItem->SetStringField(TEXT("name"), Node->GetName());
+                    NodeItem->SetStringField(TEXT("class"), Node->GetClass()->GetPathName());
+                    NodeItem->SetStringField(TEXT("title"), Node->GetNodeTitle(ENodeTitleType::ListView).ToString());
+                    NodeItem->SetStringField(TEXT("guid"), Node->NodeGuid.ToString());
+                    NodeItem->SetNumberField(TEXT("x"), Node->NodePosX);
+                    NodeItem->SetNumberField(TEXT("y"), Node->NodePosY);
+                    TArray<TSharedPtr<FJsonValue>> Pins;
+                    for (UEdGraphPin* Pin : Node->Pins)
+                    {
+                        if (!IsValid(Pin)) continue;
+                        TSharedPtr<FJsonObject> PinItem = MakeShared<FJsonObject>();
+                        PinItem->SetStringField(TEXT("name"), Pin->PinName.ToString());
+                        PinItem->SetStringField(TEXT("direction"), Pin->Direction == EGPD_Input ? TEXT("input") : TEXT("output"));
+                        PinItem->SetStringField(TEXT("category"), Pin->PinType.PinCategory.ToString());
+                        PinItem->SetStringField(TEXT("subcategory"), Pin->PinType.PinSubCategory.ToString());
+                        PinItem->SetStringField(TEXT("default_value"), Pin->DefaultValue);
+                        PinItem->SetNumberField(TEXT("links"), Pin->LinkedTo.Num());
+                        Pins.Add(MakeShared<FJsonValueObject>(PinItem));
+                        if (Pins.Num() >= 64) break;
+                    }
+                    NodeItem->SetArrayField(TEXT("pins"), Pins);
+                    Nodes.Add(MakeShared<FJsonValueObject>(NodeItem));
+                    if (Nodes.Num() >= 150) break;
                 }
-                NodeItem->SetArrayField(TEXT("pins"), Pins);
-                Nodes.Add(MakeShared<FJsonValueObject>(NodeItem));
-                if (Nodes.Num() >= 150) break;
+                GraphItem->SetNumberField(TEXT("node_count_returned"), Nodes.Num());
+                GraphItem->SetArrayField(TEXT("nodes"), Nodes);
+                GraphItems.Add(MakeShared<FJsonValueObject>(GraphItem));
+                if (GraphItems.Num() >= 32) break;
             }
-            GraphItem->SetNumberField(TEXT("node_count_returned"), Nodes.Num());
-            GraphItem->SetArrayField(TEXT("nodes"), Nodes);
-            GraphItems.Add(MakeShared<FJsonValueObject>(GraphItem));
-            if (GraphItems.Num() >= 32) break;
-        }
+        };
+        AppendGraphs(Blueprint->UbergraphPages);
+        AppendGraphs(Blueprint->FunctionGraphs);
+        AppendGraphs(Blueprint->MacroGraphs);
+        AppendGraphs(Blueprint->DelegateSignatureGraphs);
         Result->SetArrayField(TEXT("graphs"), GraphItems);
         Result->SetStringField(TEXT("message"), TEXT("Blueprint graph structure inspected. This operation did not modify the asset."));
         return Result;
