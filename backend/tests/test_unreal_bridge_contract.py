@@ -1,0 +1,56 @@
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PLUGIN_SOURCE = ROOT / "unreal-plugin" / "Source" / "TheOtherSideAI" / "Private" / "TheOtherSideAI.cpp"
+PLUGIN_DESCRIPTOR = ROOT / "unreal-plugin" / "TheOtherSideAI.uplugin"
+BACKEND_SOURCE = ROOT / "backend" / "server.py"
+
+
+class UnrealBridgeContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.plugin = PLUGIN_SOURCE.read_text(encoding="utf-8")
+        cls.backend = BACKEND_SOURCE.read_text(encoding="utf-8")
+        cls.descriptor = PLUGIN_DESCRIPTOR.read_text(encoding="utf-8")
+
+    def test_registered_commands_have_plugin_dispatch(self):
+        commands = (
+            "get_project_info", "list_assets", "get_level_actors", "inspect_asset",
+            "spawn_actor", "set_actor_transform", "inspect_blueprint",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIn(f'TEXT("{command}")', self.plugin)
+
+    def test_gemini_tools_route_to_bridge_commands(self):
+        routes = (
+            'send_bridge_command(project_root(), "get_project_info")',
+            'send_bridge_command(project_root(), "list_assets", args)',
+            'send_bridge_command(project_root(), "get_level_actors", args)',
+            'send_bridge_command(project_root(), "inspect_asset", args)',
+            'send_bridge_command(project_root(), "inspect_blueprint", args)',
+        )
+        for route in routes:
+            with self.subTest(route=route):
+                self.assertIn(route, self.backend)
+        self.assertIn('command = "spawn_actor" if call.name == "spawn_unreal_actor" else "set_actor_transform"', self.backend)
+
+    def test_plugin_version_is_consistent(self):
+        self.assertIn('TEXT("0.5.0")', self.plugin)
+        self.assertIn('"VersionName": "0.5.0"', self.descriptor)
+
+    def test_actor_mutations_are_editor_transactions(self):
+        self.assertIn('FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SpawnActor"', self.plugin)
+        self.assertIn('FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SetActorTransform"', self.plugin)
+
+    def test_blueprint_inspection_is_read_only(self):
+        self.assertIn("TSharedPtr<FJsonObject> InspectBlueprint", self.plugin)
+        self.assertIn("Blueprint->NewVariables", self.plugin)
+        self.assertIn("Graph->Nodes", self.plugin)
+        self.assertIn("Pin->LinkedTo.Num()", self.plugin)
+
+
+if __name__ == "__main__":
+    unittest.main()
