@@ -14,7 +14,9 @@ public class TheOtherSideAI : ModuleRules
             "Sockets",
             "Networking",
             "Json",
-            "JsonUtilities"
+            "JsonUtilities",
+            "AssetRegistry",
+            "UnrealEd"
         });
     }
 }
