@@ -46,6 +46,9 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn('FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SpawnActor"', self.plugin)
         self.assertIn('FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SetActorTransform"', self.plugin)
 
+    def test_level_save_uses_supported_unreal_editor_api(self):
+        self.assertIn("UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, false)", self.plugin)
+
     def test_blueprint_inspection_is_read_only(self):
         self.assertIn("TSharedPtr<FJsonObject> InspectBlueprint", self.plugin)
         self.assertIn("Blueprint->NewVariables", self.plugin)
