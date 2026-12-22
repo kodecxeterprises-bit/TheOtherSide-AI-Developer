@@ -29,7 +29,6 @@ def build_unreal_plugin(project_root: Path, editor_executable: Path, timeout_sec
     output_root = project_root / "Saved" / "TheOtherSideAIBuild"
     output_root.mkdir(parents=True, exist_ok=True)
     package_dir = output_root / f"PluginPackage_{uuid.uuid4().hex[:10]}"
-    package_dir.mkdir(parents=True, exist_ok=False)
 
     paths = [automation_tool, plugin_file, package_dir]
     if any('"' in str(path) for path in paths):
