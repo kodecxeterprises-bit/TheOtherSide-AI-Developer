@@ -200,11 +200,11 @@ namespace
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
                             Ping->SetStringField(TEXT("version"), TEXT("0.2.0"));
-                            Ping->SetArrayField(TEXT("capabilities"), {
-                                MakeShared<FJsonValueString>(TEXT("ping")),
-                                MakeShared<FJsonValueString>(TEXT("get_project_info")),
-                                MakeShared<FJsonValueString>(TEXT("list_assets"))
-                            });
+                            TArray<TSharedPtr<FJsonValue>> Capabilities;
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("list_assets")));
+                            Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
                         else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets"))
