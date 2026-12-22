@@ -33,7 +33,7 @@ from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.7.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.8.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
@@ -110,6 +110,19 @@ FUNCTION_DECLARATIONS = [
             type=types.Type.OBJECT,
             properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
             required=["object_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="create_blueprint_asset",
+        description="Create a new project Blueprint asset under /Game using a supplied parent class path, compile it, and save it. Supply folder_path such as /Game/Blueprints, asset_name such as BP_NewActor, and parent_class_path such as /Script/Engine.Actor. Approval mode previews only; autonomous mode creates, compiles, and saves the asset. Inspect the destination first and do not overwrite existing assets.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "folder_path": types.Schema(type=types.Type.STRING),
+                "asset_name": types.Schema(type=types.Type.STRING),
+                "parent_class_path": types.Schema(type=types.Type.STRING),
+            },
+            required=["folder_path", "asset_name", "parent_class_path"],
         ),
     ),
     types.FunctionDeclaration(
@@ -744,6 +757,12 @@ def chat(request: ChatRequest):
                             result["mode"] = "autonomous"
                     elif call.name == "inspect_unreal_blueprint":
                         result = send_bridge_command(project_root(), "inspect_blueprint", args)
+                    elif call.name == "create_blueprint_asset":
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "create_blueprint_asset", "arguments": args, "message": "Preview only. No Blueprint asset was created, compiled, or saved."}
+                        else:
+                            result = send_bridge_command(project_root(), "create_blueprint_asset", args)
+                            result["mode"] = "autonomous"
                     elif call.name == "add_blueprint_variable":
                         if request.mode == "approval":
                             result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "add_blueprint_variable", "arguments": args, "message": "Preview only. No Blueprint was modified, compiled, or saved."}
