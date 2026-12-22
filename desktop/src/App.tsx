@@ -185,7 +185,7 @@ export default function App() {
     setPrompt("");
     setBusy(true);
     try {
-      const response = await fetch(`${API}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: value, session_id: conversationId }) });
+      const response = await fetch(`${API}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: value, session_id: conversationId, mode }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "The AI request failed.");
       setMessages((current) => [...current, { role: "assistant", text: data.reply }]);
@@ -273,7 +273,7 @@ export default function App() {
         <div className="sidebar-bottom"><div className="connection"><span className={backendOnline ? "dot" : "dot offline"} /> {backendOnline ? "Python backend online" : "Connecting to backend…"}</div><small>SQLite · Local chat storage</small></div>
       </aside>
       <section className="workspace">
-        <header className="topbar"><div><span className="eyebrow">PROJECT WORKSPACE</span><h1>Development assistant</h1></div><div className="mode-switch"><ShieldCheck size={16} /><select value={mode} onChange={(event) => setMode(event.target.value as "approval" | "autonomous")}><option value="approval">Approval mode</option><option value="autonomous">Autonomous mode (preview)</option></select></div></header>
+        <header className="topbar"><div><span className="eyebrow">PROJECT WORKSPACE</span><h1>Development assistant</h1></div><div className="mode-switch"><ShieldCheck size={16} /><select value={mode} onChange={(event) => setMode(event.target.value as "approval" | "autonomous")}><option value="approval">Approval mode</option><option value="autonomous">Autonomous mode</option></select></div></header>
         <div className="notice"><ShieldCheck size={17} /><span><strong>{backendOnline ? "Python backend connected." : "Starting local Python backend."}</strong> {backendOnline ? "Your chats are saved locally in a SQLite database and restored when you reopen the app." : "The bundled service should start automatically. Keep the app open while it starts."}</span></div>
         <section className="setup-panel">
           <div className="setup-title"><strong>Connect your AI workspace</strong><span>{status?.gemini_configured ? "Gemini configured" : "Gemini API key required"} · {status?.project_configured ? "Unreal project connected" : "Project folder required"}</span></div>
