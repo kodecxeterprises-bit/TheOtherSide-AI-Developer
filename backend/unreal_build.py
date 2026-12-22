@@ -21,7 +21,7 @@ def build_unreal_plugin(project_root: Path, editor_executable: Path, timeout_sec
     if not editor_executable.is_file() or editor_executable.name.lower() != "unrealeditor.exe":
         raise RuntimeError("A valid UnrealEditor.exe path is required.")
 
-    engine_root = editor_executable.parents[2]
+    engine_root = editor_executable.parents[3]
     automation_tool = engine_root / "Build" / "BatchFiles" / "RunUAT.bat"
     plugin_file = project_root / "Plugins" / "TheOtherSideAI" / "TheOtherSideAI.uplugin"
     if not automation_tool.is_file():
@@ -75,7 +75,7 @@ def build_unreal_plugin(project_root: Path, editor_executable: Path, timeout_sec
         try:
             if (process.info.get("name") or "").lower() == "unrealeditor.exe":
                 running_exe = process.info.get("exe")
-                if running_exe and Path(running_exe).resolve().parent.parent.parent == engine_root:
+                if running_exe and Path(running_exe).resolve().parent.parent.parent.parent == engine_root:
                     editor_running = True
                     break
         except (psutil.Error, OSError):
