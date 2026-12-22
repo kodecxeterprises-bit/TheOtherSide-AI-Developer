@@ -19,6 +19,7 @@
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "Engine/Blueprint.h"
+#include "UObject/UnrealType.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphSchema.h"
