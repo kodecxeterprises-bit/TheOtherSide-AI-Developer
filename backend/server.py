@@ -33,7 +33,7 @@ from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.5.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.6.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
@@ -110,6 +110,11 @@ FUNCTION_DECLARATIONS = [
             properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
             required=["object_path"],
         ),
+    ),
+    types.FunctionDeclaration(
+        name="save_unreal_current_level",
+        description="Save the currently open Unreal Editor level to persist actor and level changes. Approval mode returns a preview only; autonomous mode invokes Unreal Editor's current-level save operation. If Unreal presents a modal dialog or save failure, report it rather than claiming success.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={}),
     ),
     types.FunctionDeclaration(
         name="build_unreal_plugin",
@@ -724,6 +729,12 @@ def chat(request: ChatRequest):
                             result["mode"] = "autonomous"
                     elif call.name == "inspect_unreal_blueprint":
                         result = send_bridge_command(project_root(), "inspect_blueprint", args)
+                    elif call.name == "save_unreal_current_level":
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "message": "Preview only. No level has been saved."}
+                        else:
+                            result = send_bridge_command(project_root(), "save_current_level")
+                            result["mode"] = "autonomous"
                     elif call.name == "build_unreal_plugin":
                         editor = find_unreal_editor()
                         if request.mode == "approval":
