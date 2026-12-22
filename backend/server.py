@@ -29,6 +29,7 @@ from google import genai
 from google.genai import types
 from agent.tools import list_project_files, read_project_file, project_root
 from agent.workspace import preview_project_file_change, apply_project_file_change
+from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
@@ -109,6 +110,11 @@ FUNCTION_DECLARATIONS = [
             properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
             required=["object_path"],
         ),
+    ),
+    types.FunctionDeclaration(
+        name="build_unreal_plugin",
+        description="Compile and package the installed TheOtherSideAI Unreal Editor plugin against the detected local Unreal Engine installation using Unreal AutomationTool. Approval mode returns a preview only; autonomous mode runs the build and reports the actual result and log tail. This does not replace the installed project plugin.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={}),
     ),
     types.FunctionDeclaration(
         name="inspect_unreal_blueprint",
@@ -718,6 +724,15 @@ def chat(request: ChatRequest):
                             result["mode"] = "autonomous"
                     elif call.name == "inspect_unreal_blueprint":
                         result = send_bridge_command(project_root(), "inspect_blueprint", args)
+                    elif call.name == "build_unreal_plugin":
+                        editor = find_unreal_editor()
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "message": "Preview only. This will invoke Unreal AutomationTool to compile and package the installed TheOtherSideAI plugin for Win64. No build has started."}
+                        elif not editor:
+                            result = {"ok": False, "error": "UnrealEditor.exe was not found. Configure THE_OTHER_SIDE_UNREAL_EDITOR or install Unreal Engine 5.8."}
+                        else:
+                            result = build_unreal_plugin(project_root(), editor)
+                            result["mode"] = "autonomous"
                     elif call.name in {"spawn_unreal_actor", "set_unreal_actor_transform"}:
                         command = "spawn_actor" if call.name == "spawn_unreal_actor" else "set_actor_transform"
                         if request.mode == "approval":
