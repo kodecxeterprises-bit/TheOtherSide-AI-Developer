@@ -18,7 +18,7 @@ class UnrealBridgeContractTests(unittest.TestCase):
     def test_registered_commands_have_plugin_dispatch(self):
         commands = (
             "get_project_info", "list_assets", "get_level_actors", "inspect_asset",
-            "spawn_actor", "set_actor_transform", "inspect_blueprint", "save_current_level", "add_blueprint_variable", "create_blueprint_asset",
+            "spawn_actor", "set_actor_transform", "inspect_blueprint", "save_current_level", "add_blueprint_variable", "create_blueprint_asset", "create_blueprint_function",
         )
         for command in commands:
             with self.subTest(command=command):
@@ -39,12 +39,16 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn('command = "spawn_actor" if call.name == "spawn_unreal_actor" else "set_actor_transform"', self.backend)
 
     def test_plugin_version_is_consistent(self):
-        self.assertIn('TEXT("0.8.0")', self.plugin)
-        self.assertIn('"VersionName": "0.8.0"', self.descriptor)
+        self.assertIn('TEXT("0.9.0")', self.plugin)
+        self.assertIn('"VersionName": "0.9.0"', self.descriptor)
 
     def test_actor_mutations_are_editor_transactions(self):
         self.assertIn('FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SpawnActor"', self.plugin)
         self.assertIn('FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SetActorTransform"', self.plugin)
+
+    def test_blueprint_function_graph_creation_uses_editor_utilities(self):
+        self.assertIn("FBlueprintEditorUtils::CreateNewGraph", self.plugin)
+        self.assertIn("FBlueprintEditorUtils::AddFunctionGraph", self.plugin)
 
     def test_blueprint_asset_creation_uses_editor_asset_registry(self):
         self.assertIn("FKismetEditorUtilities::CreateBlueprint", self.plugin)
