@@ -361,18 +361,27 @@ def install_unreal_bridge_plugin():
     plugins_dir = root / "Plugins"
     destination = plugins_dir / "TheOtherSideAI"
     staging = plugins_dir / ".TheOtherSideAI.installing"
+    backup_root = root / "Saved" / "TheOtherSideAIBackups"
     backup = None
     try:
         plugins_dir.mkdir(parents=True, exist_ok=True)
+        backup_root.mkdir(parents=True, exist_ok=True)
         if staging.exists():
             shutil.rmtree(staging)
         shutil.copytree(source, staging, ignore=shutil.ignore_patterns(".git", "Binaries", "Intermediate", "Saved"))
         if destination.exists():
-            backup = plugins_dir / "TheOtherSideAI.backup"
-            if backup.exists():
-                backup = plugins_dir / f"TheOtherSideAI.backup-{now_iso().replace(chr(58), chr(45)).replace(chr(43), chr(45))}"
+            backup = backup_root / f"TheOtherSideAI-{now_iso().replace(chr(58), chr(45)).replace(chr(43), chr(45))}"
             destination.replace(backup)
         staging.replace(destination)
+
+        # UnrealBuildTool scans plugin source directories recursively. Keep old
+        # plugin copies out of Plugins or duplicate ModuleRules classes break builds.
+        for legacy_backup in plugins_dir.glob("TheOtherSideAI.backup*"):
+            if legacy_backup.is_dir():
+                target = backup_root / legacy_backup.name
+                if target.exists():
+                    target = backup_root / f"{legacy_backup.name}-{now_iso().replace(chr(58), chr(45)).replace(chr(43), chr(45))}"
+                legacy_backup.replace(target)
     except OSError as exc:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
@@ -383,7 +392,7 @@ def install_unreal_bridge_plugin():
         "plugin_path": str(destination),
         "backup_path": str(backup) if backup else None,
         "restart_required": True,
-        "message": "TheOtherSideAI plugin installed. Configure the AI bridge, then restart Unreal Editor.",
+        "message": "TheOtherSideAI plugin installed. Previous plugin backups are stored outside Plugins so UnrealBuildTool cannot compile them as duplicate modules.",
     }
 
 
