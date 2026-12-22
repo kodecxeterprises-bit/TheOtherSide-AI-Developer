@@ -59,7 +59,7 @@ def preview_project_file_change(relative_path: str, content: str) -> dict:
     return {
         "path": target.relative_to(root).as_posix(),
         "exists": target.exists(),
-        "before_sha256": hashlib.sha256(before.encode("utf-8")).hexdigest() if target.exists() else None,
+        "before_sha256": hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else None,
         "after_sha256": hashlib.sha256(encoded).hexdigest(),
         "before_preview": before[:6000],
         "after_preview": content[:6000],
