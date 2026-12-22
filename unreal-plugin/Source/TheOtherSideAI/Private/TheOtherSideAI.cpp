@@ -18,6 +18,8 @@
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "GameFramework/Actor.h"
+#include "ScopedTransaction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
@@ -169,6 +171,90 @@ namespace
         return MakeError(TEXT("Asset was not found in the Asset Registry."));
     }
 
+
+    bool ReadVectorField(const TSharedPtr<FJsonObject>& Payload, const TCHAR* Field, FVector& OutVector, const FVector& DefaultValue)
+    {
+        OutVector = DefaultValue;
+        const TSharedPtr<FJsonObject>* VectorObject = nullptr;
+        if (!Payload.IsValid() || !Payload->TryGetObjectField(Field, VectorObject) || !VectorObject || !VectorObject->IsValid()) return true;
+        double X = DefaultValue.X, Y = DefaultValue.Y, Z = DefaultValue.Z;
+        (*VectorObject)->TryGetNumberField(TEXT("x"), X);
+        (*VectorObject)->TryGetNumberField(TEXT("y"), Y);
+        (*VectorObject)->TryGetNumberField(TEXT("z"), Z);
+        if (!FMath::IsFinite(X) || !FMath::IsFinite(Y) || !FMath::IsFinite(Z)) return false;
+        OutVector = FVector(X, Y, Z);
+        return true;
+    }
+
+    TSharedPtr<FJsonObject> SpawnActor(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ClassPath;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("class_path"), ClassPath) || ClassPath.IsEmpty())
+            return MakeError(TEXT("class_path is required; use an actor class path such as /Script/Engine.StaticMeshActor."));
+        UClass* ActorClass = LoadObject<UClass>(nullptr, *ClassPath);
+        if (!ActorClass || !ActorClass->IsChildOf(AActor::StaticClass()) || ActorClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+            return MakeError(TEXT("The requested class is not a loadable, non-abstract Actor class."));
+        UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+        if (!World || World->WorldType != EWorldType::Editor) return MakeError(TEXT("No editable Unreal Editor world is available."));
+        FVector Location = FVector::ZeroVector, RotationVector = FVector::ZeroVector, Scale = FVector::OneVector;
+        if (!ReadVectorField(Payload, TEXT("location"), Location, FVector::ZeroVector) ||
+            !ReadVectorField(Payload, TEXT("rotation"), RotationVector, FVector::ZeroVector) ||
+            !ReadVectorField(Payload, TEXT("scale"), Scale, FVector::OneVector))
+            return MakeError(TEXT("Transform values must be finite numbers."));
+        if (FMath::Abs(Location.X) > 10000000 || FMath::Abs(Location.Y) > 10000000 || FMath::Abs(Location.Z) > 10000000)
+            return MakeError(TEXT("Actor location exceeds the safe world-coordinate limit."));
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SpawnActor", "TheOtherSideAI: Spawn Actor"));
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+        AActor* Actor = World->SpawnActor<AActor>(ActorClass, FTransform(FRotator::MakeFromEuler(RotationVector), Location, Scale), Params);
+        if (!Actor) return MakeError(TEXT("Unreal failed to spawn the requested actor."));
+        Actor->SetActorLabel(ActorClass->GetName());
+        Actor->MarkPackageDirty();
+        if (GEditor) GEditor->RedrawLevelEditingViewports();
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("name"), Actor->GetName());
+        Result->SetStringField(TEXT("label"), Actor->GetActorLabel());
+        Result->SetStringField(TEXT("class"), Actor->GetClass()->GetPathName());
+        Result->SetStringField(TEXT("object_path"), Actor->GetPathName());
+        Result->SetStringField(TEXT("message"), TEXT("Actor spawned. Save the level to persist it."));
+        return Result;
+    }
+
+    TSharedPtr<FJsonObject> SetActorTransform(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) || ObjectPath.IsEmpty())
+            return MakeError(TEXT("object_path is required; use an exact path from get_level_actors."));
+        UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+        if (!World || World->WorldType != EWorldType::Editor || !World->GetCurrentLevel())
+            return MakeError(TEXT("No editable Unreal Editor level is available."));
+        AActor* Target = nullptr;
+        for (AActor* Actor : World->GetCurrentLevel()->Actors)
+            if (IsValid(Actor) && Actor->GetPathName() == ObjectPath) { Target = Actor; break; }
+        if (!Target) return MakeError(TEXT("Actor was not found in the current editor level."));
+        FVector Location = Target->GetActorLocation();
+        FVector RotationVector = Target->GetActorRotation().Euler();
+        FVector Scale = Target->GetActorScale3D();
+        if (!ReadVectorField(Payload, TEXT("location"), Location, Location) ||
+            !ReadVectorField(Payload, TEXT("rotation"), RotationVector, RotationVector) ||
+            !ReadVectorField(Payload, TEXT("scale"), Scale, Scale))
+            return MakeError(TEXT("Transform values must be finite numbers."));
+        if (FMath::Abs(Location.X) > 10000000 || FMath::Abs(Location.Y) > 10000000 || FMath::Abs(Location.Z) > 10000000)
+            return MakeError(TEXT("Actor location exceeds the safe world-coordinate limit."));
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SetActorTransform", "TheOtherSideAI: Transform Actor"));
+        Target->Modify();
+        Target->SetActorTransform(FTransform(FRotator::MakeFromEuler(RotationVector), Location, Scale), false, nullptr, ETeleportType::TeleportPhysics);
+        Target->MarkPackageDirty();
+        if (GEditor) GEditor->RedrawLevelEditingViewports();
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("object_path"), Target->GetPathName());
+        Result->SetStringField(TEXT("label"), Target->GetActorLabel());
+        Result->SetStringField(TEXT("message"), TEXT("Actor transform updated. Save the level to persist it."));
+        return Result;
+    }
+
     FString SerializeJson(const TSharedPtr<FJsonObject>& Object)
     {
         FString Output;
@@ -277,10 +363,12 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("list_assets")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_level_actors")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_asset")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("spawn_actor")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("set_actor_transform")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -289,7 +377,9 @@ namespace
                                 if (Command == TEXT("get_project_info")) CommandResult = GetProjectInfo();
                                 else if (Command == TEXT("list_assets")) CommandResult = ListAssets(Payload);
                                 else if (Command == TEXT("get_level_actors")) CommandResult = GetLevelActors(Payload);
-                                else CommandResult = InspectAsset(Payload);
+                                else if (Command == TEXT("inspect_asset")) CommandResult = InspectAsset(Payload);
+                                else if (Command == TEXT("spawn_actor")) CommandResult = SpawnActor(Payload);
+                                else CommandResult = SetActorTransform(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
