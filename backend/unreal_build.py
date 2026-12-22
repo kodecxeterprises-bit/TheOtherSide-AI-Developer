@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import time
 import uuid
+
+import psutil
 from pathlib import Path
 
 
@@ -65,12 +68,52 @@ def build_unreal_plugin(project_root: Path, editor_executable: Path, timeout_sec
             f"Output directory: {package_dir}\n{log_tail}"
         )
 
+    # Never replace a plugin while Unreal Editor is running: Windows may lock DLLs,
+    # and a live editor must not load a half-updated module.
+    editor_running = False
+    for process in psutil.process_iter(["name", "exe"]):
+        try:
+            if (process.info.get("name") or "").lower() == "unrealeditor.exe":
+                running_exe = process.info.get("exe")
+                if running_exe and Path(running_exe).resolve().parent.parent.parent == engine_root:
+                    editor_running = True
+                    break
+        except (psutil.Error, OSError):
+            continue
+
+    install_status = "deferred_editor_running" if editor_running else "installed"
+    backup_dir = None
+    if not editor_running:
+        plugin_dir = plugin_file.parent
+        backup_root = output_root / "PluginBackups"
+        backup_root.mkdir(parents=True, exist_ok=True)
+        backup_dir = backup_root / f"TheOtherSideAI_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        staging_dir = output_root / f"PluginInstall_{uuid.uuid4().hex[:10]}"
+        try:
+            shutil.copytree(package_dir, staging_dir)
+            # Preserve the original plugin before swapping in the compiled package.
+            plugin_dir.rename(backup_dir)
+            try:
+                staging_dir.rename(plugin_dir)
+            except Exception:
+                backup_dir.rename(plugin_dir)
+                raise
+        finally:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
+
     return {
         "ok": True,
         "plugin": "TheOtherSideAI",
         "engine_root": str(engine_root),
         "package_path": str(package_dir),
+        "install_status": install_status,
+        "backup_path": str(backup_dir) if backup_dir else None,
         "duration_seconds": round(time.monotonic() - started, 2),
         "log_tail": log_tail,
-        "message": "Unreal AutomationTool successfully compiled and packaged TheOtherSideAI for Win64. The project plugin was not replaced; the package is available for inspection.",
+        "message": (
+            "Plugin compiled and installed. The previous plugin is backed up. Restart Unreal Editor to load the new build."
+            if install_status == "installed"
+            else "Plugin compiled successfully, but installation was deferred because the matching Unreal Editor is running. Close the editor and run the plugin build again to install safely."
+        ),
     }
