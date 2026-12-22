@@ -26,6 +26,8 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraph/EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_Event.h"
+#include "K2Node_CustomEvent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraphPin.h"
@@ -282,6 +284,77 @@ namespace
         Result->SetStringField(TEXT("node_title"), Node->GetNodeTitle(ENodeTitleType::ListView).ToString());
         Result->SetStringField(TEXT("graph"), Graph->GetName());
         Result->SetStringField(TEXT("message"), TEXT("Blueprint call-function node added, compiled, and saved. Pins can now be connected by node GUID and pin name."));
+        return Result;
+    }
+
+
+    TSharedPtr<FJsonObject> AddBlueprintEventNode(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, GraphName, EventName, OwnerClassPath;
+        if (!Payload.IsValid() ||
+            !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("graph_name"), GraphName) ||
+            !Payload->TryGetStringField(TEXT("event_name"), EventName))
+            return MakeError(TEXT("object_path, graph_name, and event_name are required."));
+        Payload->TryGetStringField(TEXT("owner_class_path"), OwnerClassPath);
+        if (EventName.IsEmpty() || EventName.Len() > 64 || EventName.Contains(TEXT(" ")) ||
+            EventName.Contains(TEXT("/")) || EventName.Contains(TEXT(".")))
+            return MakeError(TEXT("event_name must be a simple identifier."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        if (!Blueprint || !ObjectPath.StartsWith(TEXT("/Game/")))
+            return MakeError(TEXT("The requested project Blueprint could not be loaded."));
+        UEdGraph* Graph = FindBlueprintGraph(Blueprint, GraphName);
+        if (!Graph || !Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
+            return MakeError(TEXT("The requested K2 graph was not found."));
+        if (Graph->GetSchema()->GetClass() != UEdGraphSchema_K2::StaticClass())
+            return MakeError(TEXT("Event nodes can only be added to standard K2 Blueprint graphs."));
+        UClass* OwnerClass = nullptr;
+        if (!OwnerClassPath.IsEmpty())
+        {
+            OwnerClass = LoadObject<UClass>(nullptr, *OwnerClassPath);
+            if (!OwnerClass || !OwnerClass->FindFunctionByName(FName(*EventName)))
+                return MakeError(TEXT("The requested event function does not exist on the supplied owner class."));
+        }
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintEventNode", "TheOtherSideAI: Add Blueprint Event Node"));
+        Blueprint->Modify();
+        Graph->Modify();
+        UK2Node_Event* EventNode = nullptr;
+        if (OwnerClass)
+        {
+            EventNode = NewObject<UK2Node_Event>(Graph);
+            EventNode->EventReference.SetExternalMember(FName(*EventName), OwnerClass);
+            EventNode->bOverrideFunction = true;
+        }
+        else
+        {
+            UK2Node_CustomEvent* CustomEvent = NewObject<UK2Node_CustomEvent>(Graph);
+            CustomEvent->CustomFunctionName = FName(*EventName);
+            EventNode = CustomEvent;
+        }
+        if (!EventNode) return MakeError(TEXT("Unreal could not allocate the Blueprint event node."));
+        EventNode->NodePosX = 0;
+        EventNode->NodePosY = 0;
+        double X = 0, Y = 0;
+        Payload->TryGetNumberField(TEXT("x"), X);
+        Payload->TryGetNumberField(TEXT("y"), Y);
+        if (FMath::IsFinite(X) && FMath::IsFinite(Y) && FMath::Abs(X) <= 1000000 && FMath::Abs(Y) <= 1000000)
+        {
+            EventNode->NodePosX = static_cast<int32>(X);
+            EventNode->NodePosY = static_cast<int32>(Y);
+        }
+        Graph->AddNode(EventNode, true, false);
+        EventNode->CreateNewGuid();
+        EventNode->PostPlacedNewNode();
+        EventNode->AllocateDefaultPins();
+        if (!CompileAndSaveBlueprint(Blueprint))
+            return MakeError(TEXT("The event node was added, but Blueprint compilation or saving failed."));
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("node_guid"), EventNode->NodeGuid.ToString());
+        Result->SetStringField(TEXT("event_name"), EventName);
+        Result->SetStringField(TEXT("graph"), Graph->GetName());
+        Result->SetStringField(TEXT("kind"), OwnerClass ? TEXT("override") : TEXT("custom"));
+        Result->SetStringField(TEXT("message"), TEXT("Blueprint event node added, compiled, and saved."));
         return Result;
     }
 
@@ -786,7 +859,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("1.0.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("1.1.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
@@ -802,10 +875,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("create_blueprint_function")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_call_function_node")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("connect_blueprint_pins")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_event_node")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins") || Command == TEXT("add_blueprint_event_node"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -823,7 +897,8 @@ namespace
                                 else if (Command == TEXT("create_blueprint_asset")) CommandResult = CreateBlueprintAsset(Payload);
                                 else if (Command == TEXT("create_blueprint_function")) CommandResult = CreateBlueprintFunction(Payload);
                                 else if (Command == TEXT("add_blueprint_call_function_node")) CommandResult = AddBlueprintCallFunctionNode(Payload);
-                                else CommandResult = ConnectBlueprintPins(Payload);
+                                else if (Command == TEXT("connect_blueprint_pins")) CommandResult = ConnectBlueprintPins(Payload);
+                                else CommandResult = AddBlueprintEventNode(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
