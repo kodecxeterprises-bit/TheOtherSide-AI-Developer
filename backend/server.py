@@ -205,6 +205,32 @@ FUNCTION_DECLARATIONS = [
         ),
     ),
     types.FunctionDeclaration(
+        name="add_blueprint_variable_node",
+        description="Add a getter or setter node for a variable declared on the target Blueprint. Use exact object_path and graph_name from inspection; node_kind is get or set. Returns node GUID for later pin connections, compiles and saves. Approval mode previews only.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={
+            "object_path": types.Schema(type=types.Type.STRING), "graph_name": types.Schema(type=types.Type.STRING),
+            "variable_name": types.Schema(type=types.Type.STRING), "node_kind": types.Schema(type=types.Type.STRING),
+            "x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER),
+        }, required=["object_path", "graph_name", "variable_name", "node_kind"]),
+    ),
+    types.FunctionDeclaration(
+        name="add_blueprint_function_parameter",
+        description="Add one typed input or output parameter to a user-authored Blueprint function graph. direction is input or output. Supported scalar and struct types: bool, int, int64, float, double, string, name, text, vector, rotator, transform. Compiles and saves. Approval mode previews only.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={
+            "object_path": types.Schema(type=types.Type.STRING), "graph_name": types.Schema(type=types.Type.STRING),
+            "parameter_name": types.Schema(type=types.Type.STRING), "type": types.Schema(type=types.Type.STRING),
+            "direction": types.Schema(type=types.Type.STRING),
+        }, required=["object_path", "graph_name", "parameter_name", "type", "direction"]),
+    ),
+    types.FunctionDeclaration(
+        name="add_blueprint_component",
+        description="Add a concrete ActorComponent class to a Blueprint's Simple Construction Script. Supply component_class_path such as /Script/Engine.SceneComponent or /Script/Engine.StaticMeshComponent, a unique variable_name, and optional parent_component_name to attach it beneath an existing SCS component. Compiles and saves. Approval mode previews only.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={
+            "object_path": types.Schema(type=types.Type.STRING), "component_class_path": types.Schema(type=types.Type.STRING),
+            "variable_name": types.Schema(type=types.Type.STRING), "parent_component_name": types.Schema(type=types.Type.STRING),
+        }, required=["object_path", "component_class_path", "variable_name"]),
+    ),
+    types.FunctionDeclaration(
         name="save_unreal_current_level",
         description="Save the currently open Unreal Editor level to persist actor and level changes. Approval mode returns a preview only; autonomous mode invokes Unreal Editor's current-level save operation. If Unreal presents a modal dialog or save failure, report it rather than claiming success.",
         parameters=types.Schema(type=types.Type.OBJECT, properties={}),
@@ -852,6 +878,13 @@ def chat(request: ChatRequest):
                             result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "add_blueprint_variable", "arguments": args, "message": "Preview only. No Blueprint was modified, compiled, or saved."}
                         else:
                             result = send_bridge_command(project_root(), "add_blueprint_variable", args)
+                            result["mode"] = "autonomous"
+                    elif call.name in {"add_blueprint_variable_node", "add_blueprint_function_parameter", "add_blueprint_component"}:
+                        command = call.name
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": command, "arguments": args, "message": "Preview only. No Blueprint graph or component changes were made."}
+                        else:
+                            result = send_bridge_command(project_root(), command, args)
                             result["mode"] = "autonomous"
                     elif call.name == "save_unreal_current_level":
                         if request.mode == "approval":
