@@ -55,18 +55,18 @@ def send_bridge_command(
     with socket.create_connection((BRIDGE_HOST, BRIDGE_PORT), timeout=timeout) as connection:
         connection.settimeout(timeout)
         connection.sendall((json.dumps(request, separators=(",", ":")) + "\n").encode("utf-8"))
+        # Unreal currently sends pretty-printed, multi-line JSON. Read the
+        # complete response; stopping at the first newline returns only "{".
         response = bytearray()
         while len(response) < MAX_RESPONSE_BYTES:
             chunk = connection.recv(8192)
             if not chunk:
                 break
             response.extend(chunk)
-            if b"\n" in chunk:
-                break
 
     if not response:
         raise RuntimeError("The Unreal bridge closed the connection without a response.")
-    payload = json.loads(response.decode("utf-8").splitlines()[0])
+    payload = json.loads(response.decode("utf-8").strip())
     if not isinstance(payload, dict):
         raise RuntimeError("The Unreal bridge returned an invalid response.")
     if payload.get("ok") is not True:
