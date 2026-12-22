@@ -21,6 +21,7 @@
 #include "Engine/Blueprint.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "EdGraph/EdGraphPin.h"
 #include "GameFramework/Actor.h"
 #include "ScopedTransaction.h"
@@ -443,7 +444,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("0.4.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("0.5.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
