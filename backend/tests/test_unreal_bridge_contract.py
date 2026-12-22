@@ -18,7 +18,7 @@ class UnrealBridgeContractTests(unittest.TestCase):
     def test_registered_commands_have_plugin_dispatch(self):
         commands = (
             "get_project_info", "list_assets", "get_level_actors", "inspect_asset",
-            "spawn_actor", "set_actor_transform", "inspect_blueprint", "save_current_level", "add_blueprint_variable", "create_blueprint_asset", "create_blueprint_function", "add_blueprint_call_function_node", "connect_blueprint_pins", "add_blueprint_event_node",
+            "spawn_actor", "set_actor_transform", "inspect_blueprint", "save_current_level", "add_blueprint_variable", "create_blueprint_asset", "create_blueprint_function", "add_blueprint_call_function_node", "connect_blueprint_pins", "add_blueprint_event_node","add_blueprint_variable_node", "add_blueprint_function_parameter", "add_blueprint_component",
         )
         for command in commands:
             with self.subTest(command=command):
