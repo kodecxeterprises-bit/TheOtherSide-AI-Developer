@@ -97,6 +97,15 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn("Graph->Nodes", self.plugin)
         self.assertIn("Pin->LinkedTo.Num()", self.plugin)
 
+    def test_autonomous_workflow_requires_inspection_validation_and_repair(self):
+        for phrase in ("one coordinated feature delivery", "Validation is a required phase", "smallest reversible repair", "never fake animation authoring"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.backend)
+
+    def test_gemini_tool_loop_has_expanded_but_bounded_budget(self):
+        self.assertIn("for _ in range(32):", self.backend)
+        self.assertIn("32-round tool-call safety limit", self.backend)
+
 
 if __name__ == "__main__":
     unittest.main()
