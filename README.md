@@ -2,10 +2,16 @@
 
 Desktop development branch for the AI assistant.
 
-## Current scope
-- React + TypeScript + Vite desktop interface.
-- GitHub Actions builds the web UI and uploads `desktop-dist`.
-- The Python API and Tauri Windows installer are planned follow-on stages; they are not included in this starter build yet.
+## Current implementation
+- React + TypeScript + Vite desktop interface wrapped in Tauri 2.
+- Local FastAPI backend with Gemini function calling and SQLite chat history.
+- Authenticated loopback bridge plugin for live Unreal Editor project, asset, and level inspection.
+- Bundled plugin installation/configuration and Unreal Editor launch support.
+- Guarded source editing for allowlisted UTF-8 code/config/documentation files. Approval mode previews changes without writing; autonomous mode writes atomically and backs up existing files. Binary Unreal assets, credentials, generated folders, and deletion are blocked.
+- Windows installer workflow packages the Python backend and Unreal plugin resources and runs backend safety tests.
+
+## Current engineering boundary
+The custom bridge currently supports live project information, asset listing/inspection, and level actor inspection. It does not yet provide full Blueprint graph mutation, arbitrary asset creation/import, animation authoring, or automated Unreal build/test/fix orchestration. Those capabilities must be implemented and compiled against the target Unreal Engine version before describing the product as a complete autonomous Unreal developer.
 
 ## Requirements
 - Node.js 22 or newer
