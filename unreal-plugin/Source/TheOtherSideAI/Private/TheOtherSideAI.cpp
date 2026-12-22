@@ -202,13 +202,13 @@ namespace
     {
         if (!GEditor || !GEditor->GetEditorWorldContext().World())
             return MakeError(TEXT("No active Unreal Editor level is available."));
-        const bool bSaved = FEditorFileUtils::SaveCurrentLevel();
+        const bool bSaved = UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, false);
         if (!bSaved)
             return MakeError(TEXT("Unreal Editor did not complete saving the current level. Check the editor save prompt or output log."));
         TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
         Result->SetBoolField(TEXT("ok"), true);
         Result->SetStringField(TEXT("level"), GEditor->GetEditorWorldContext().World()->GetMapName());
-        Result->SetStringField(TEXT("message"), TEXT("Current editor level saved successfully."));
+        Result->SetStringField(TEXT("message"), TEXT("Dirty Unreal map packages saved successfully."));
         return Result;
     }
 
