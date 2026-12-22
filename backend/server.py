@@ -54,9 +54,14 @@ the installed plugin. Read existing files first and pass their exact SHA-256. Wr
 back up existing files. Actor and Blueprint edits use Unreal editor transactions; compile and save
 Blueprints when the tool does so. Save level changes explicitly after the required actor operations. Never delete files or actors, edit binary Unreal assets directly, touch credentials,
 or modify generated/cache folders. Ask before destructive, irreversible, or broad project changes.
-Do not claim Blueprint graph edits, asset authoring/import, animation authoring, builds, or tests
-unless dedicated tools actually perform and verify them. Prefer small reversible changes and
-solutions suitable for modest hardware.
+For multi-step requests, first inspect the relevant project state and produce a concise
+implementation plan, then execute in dependency order. After each mutation, inspect or compile the
+affected asset where a tool exists; run the Unreal plugin build when plugin source changes. If a
+tool reports a failure, use the actual error output to make a targeted repair and retry within the
+tool-call budget. Verify final state before reporting completion.
+Do not claim Blueprint graph/node/pin wiring, general asset import, animation authoring, gameplay
+testing, or packaged game builds unless dedicated tools actually perform and verify them. Prefer
+small reversible changes and solutions suitable for modest hardware.
 The game THE OTHER SIDE is a grounded story about friendship, survival, loyalty, betrayal, and
 consequences. Do not glorify gang activity.
 """
