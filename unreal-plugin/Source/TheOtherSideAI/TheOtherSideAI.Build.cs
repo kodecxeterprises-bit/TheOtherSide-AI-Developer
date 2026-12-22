@@ -17,6 +17,7 @@ public class TheOtherSideAI : ModuleRules
             "JsonUtilities",
             "AssetRegistry",
             "EdGraph",
+            "BlueprintGraph",
             "UnrealEd"
         });
     }
