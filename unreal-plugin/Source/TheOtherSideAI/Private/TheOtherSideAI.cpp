@@ -264,7 +264,7 @@ namespace
         Result->SetStringField(TEXT("blueprint"), Blueprint->GetPathName());
         Result->SetStringField(TEXT("variable_name"), VariableName.ToString());
         Result->SetStringField(TEXT("type"), NormalizedType);
-        Result->SetStringField(TEXT("compile_status"), UEnum::GetValueAsString(Blueprint->Status));
+        Result->SetStringField(TEXT("compile_status"), Blueprint->Status == BS_Error ? TEXT("Error") : TEXT("Compiled"));
         Result->SetBoolField(TEXT("saved"), bSaved);
         Result->SetStringField(TEXT("message"), bSaved && Blueprint->Status != BS_Error
             ? TEXT("Blueprint variable added, Blueprint compiled, and asset saved.")
