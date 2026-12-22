@@ -135,6 +135,24 @@ namespace
             Item->SetStringField(TEXT("class"), Actor->GetClass()->GetPathName());
             Item->SetStringField(TEXT("object_path"), Actor->GetPathName());
             Item->SetBoolField(TEXT("is_editor_only"), Actor->IsEditorOnly());
+            const FVector Location = Actor->GetActorLocation();
+            const FVector Rotation = Actor->GetActorRotation().Euler();
+            const FVector Scale = Actor->GetActorScale3D();
+            TSharedPtr<FJsonObject> LocationJson = MakeShared<FJsonObject>();
+            LocationJson->SetNumberField(TEXT("x"), Location.X);
+            LocationJson->SetNumberField(TEXT("y"), Location.Y);
+            LocationJson->SetNumberField(TEXT("z"), Location.Z);
+            TSharedPtr<FJsonObject> RotationJson = MakeShared<FJsonObject>();
+            RotationJson->SetNumberField(TEXT("x"), Rotation.X);
+            RotationJson->SetNumberField(TEXT("y"), Rotation.Y);
+            RotationJson->SetNumberField(TEXT("z"), Rotation.Z);
+            TSharedPtr<FJsonObject> ScaleJson = MakeShared<FJsonObject>();
+            ScaleJson->SetNumberField(TEXT("x"), Scale.X);
+            ScaleJson->SetNumberField(TEXT("y"), Scale.Y);
+            ScaleJson->SetNumberField(TEXT("z"), Scale.Z);
+            Item->SetObjectField(TEXT("location"), LocationJson);
+            Item->SetObjectField(TEXT("rotation"), RotationJson);
+            Item->SetObjectField(TEXT("scale"), ScaleJson);
             Items.Add(MakeShared<FJsonValueObject>(Item));
         }
 
