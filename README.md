@@ -3,15 +3,19 @@
 Desktop development branch for the AI assistant.
 
 ## Current implementation
+
 - React + TypeScript + Vite desktop interface wrapped in Tauri 2.
 - Local FastAPI backend with Gemini function calling and SQLite chat history.
-- Authenticated loopback bridge plugin for live Unreal Editor project, asset, and level inspection.
-- Bundled plugin installation/configuration and Unreal Editor launch support.
-- Guarded source editing for allowlisted UTF-8 code/config/documentation files. Approval mode previews changes without writing; autonomous mode writes atomically and backs up existing files. Binary Unreal assets, credentials, generated folders, and deletion are blocked.
-- Windows installer workflow packages the Python backend and Unreal plugin resources and runs backend safety tests.
+- Authenticated localhost Unreal Editor bridge, with project info, Asset Registry listing, asset metadata inspection, and level actor inspection.
+- Gemini can create/update allowlisted UTF-8 source/config files in autonomous mode. Existing files require a fresh SHA-256; writes are atomic and backed up. Approval mode previews edits without writing.
+- Gemini can spawn Actor classes and update transforms of actors in the current editor level. Approval mode previews these operations; autonomous mode executes them as Unreal editor transactions. The level must be saved in Unreal to persist changes.
+- Windows installer workflow packages the Python backend and bundled plugin resources and runs backend syntax/safety tests.
 
 ## Current engineering boundary
-The custom bridge currently supports live project information, asset listing/inspection, and level actor inspection. It does not yet provide full Blueprint graph mutation, arbitrary asset creation/import, animation authoring, or automated Unreal build/test/fix orchestration. Those capabilities must be implemented and compiled against the target Unreal Engine version before describing the product as a complete autonomous Unreal developer.
+
+This is not yet the full autonomous Unreal developer originally envisioned. The current custom plugin does not yet implement Blueprint graph/node/pin editing, Blueprint variable/function authoring, general asset creation/import, animation or Sequencer authoring, actor/component deletion, or end-to-end Unreal build/test/log/repair orchestration. The Windows CI job packages the plugin source but does not compile it against Unreal Engine 5.8.4. These capabilities must not be described as complete until implemented and validated in the target editor.
+
+The optional Unreal MCP stdio client can discover and call tools exposed by a separately configured MCP server. It is not automatically connected to the custom bridge, and Gemini chat does not yet dynamically expose those MCP tools.
 
 ## Requirements
 - Node.js 22 or newer
