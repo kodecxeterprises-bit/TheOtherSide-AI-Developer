@@ -95,7 +95,7 @@ FUNCTION_DECLARATIONS = [
     ),
     types.FunctionDeclaration(
         name="get_unreal_level_actors",
-        description="Inspect actors in the currently open Unreal Editor level. Returns actor names, labels, classes, object paths, and whether results were truncated. Read-only.",
+        description="Inspect actors in the currently open Unreal Editor level. Returns actor names, labels, classes, object paths, location, rotation, scale, and whether results were truncated. Read-only.",
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={"limit": types.Schema(type=types.Type.INTEGER, description="Maximum actors to return, from 1 to 200.")},
