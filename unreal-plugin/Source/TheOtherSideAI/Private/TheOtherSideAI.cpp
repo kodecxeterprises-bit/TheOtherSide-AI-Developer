@@ -23,6 +23,9 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "EdGraph/EdGraphSchema_K2.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraphPin.h"
 #include "GameFramework/Actor.h"
 #include "ScopedTransaction.h"
@@ -197,6 +200,77 @@ namespace
     }
 
 
+
+
+    TSharedPtr<FJsonObject> AddBlueprintVariable(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, VariableNameString, TypeName, DefaultValue;
+        if (!Payload.IsValid() ||
+            !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("variable_name"), VariableNameString) ||
+            !Payload->TryGetStringField(TEXT("type"), TypeName))
+            return MakeError(TEXT("object_path, variable_name, and type are required."));
+        Payload->TryGetStringField(TEXT("default_value"), DefaultValue);
+        if (!ObjectPath.StartsWith(TEXT("/Game/")))
+            return MakeError(TEXT("Only project Blueprints under /Game can be modified."));
+        if (VariableNameString.IsEmpty() || VariableNameString.Len() > 64 || VariableNameString.Contains(TEXT(" ")) ||
+            VariableNameString.Contains(TEXT("/")) || VariableNameString.Contains(TEXT(".")))
+            return MakeError(TEXT("variable_name must be a valid short identifier without spaces, dots, or slashes."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        if (!Blueprint)
+            return MakeError(TEXT("The requested asset could not be loaded as a UBlueprint."));
+
+        FEdGraphPinType PinType;
+        const FString NormalizedType = TypeName.ToLower();
+        if (NormalizedType == TEXT("bool")) PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
+        else if (NormalizedType == TEXT("int")) PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
+        else if (NormalizedType == TEXT("int64")) PinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
+        else if (NormalizedType == TEXT("float")) PinType.PinCategory = UEdGraphSchema_K2::PC_Float;
+        else if (NormalizedType == TEXT("double")) PinType.PinCategory = UEdGraphSchema_K2::PC_Double;
+        else if (NormalizedType == TEXT("string")) PinType.PinCategory = UEdGraphSchema_K2::PC_String;
+        else if (NormalizedType == TEXT("name")) PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
+        else if (NormalizedType == TEXT("text")) PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
+        else if (NormalizedType == TEXT("vector"))
+        {
+            PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+            PinType.PinSubCategoryObject = TBaseStructure<FVector>::Get();
+        }
+        else if (NormalizedType == TEXT("rotator"))
+        {
+            PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+            PinType.PinSubCategoryObject = TBaseStructure<FRotator>::Get();
+        }
+        else if (NormalizedType == TEXT("transform"))
+        {
+            PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+            PinType.PinSubCategoryObject = TBaseStructure<FTransform>::Get();
+        }
+        else
+            return MakeError(TEXT("Unsupported variable type. Allowed: bool, int, int64, float, double, string, name, text, vector, rotator, transform."));
+
+        const FName VariableName(*VariableNameString);
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintVariable", "TheOtherSideAI: Add Blueprint Variable"));
+        Blueprint->Modify();
+        if (!FBlueprintEditorUtils::AddMemberVariable(Blueprint, VariableName, PinType, DefaultValue))
+            return MakeError(TEXT("Unreal rejected the Blueprint variable. It may already exist or conflict with an inherited variable."));
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+        FKismetEditorUtilities::CompileBlueprint(Blueprint);
+        TArray<UPackage*> PackagesToSave;
+        PackagesToSave.Add(Blueprint->GetOutermost());
+        const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true);
+
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), bSaved && Blueprint->Status != BS_Error);
+        Result->SetStringField(TEXT("blueprint"), Blueprint->GetPathName());
+        Result->SetStringField(TEXT("variable_name"), VariableName.ToString());
+        Result->SetStringField(TEXT("type"), NormalizedType);
+        Result->SetStringField(TEXT("compile_status"), UEnum::GetValueAsString(Blueprint->Status));
+        Result->SetBoolField(TEXT("saved"), bSaved);
+        Result->SetStringField(TEXT("message"), bSaved && Blueprint->Status != BS_Error
+            ? TEXT("Blueprint variable added, Blueprint compiled, and asset saved.")
+            : TEXT("Blueprint variable was added but compile or save did not complete successfully. Inspect the Blueprint compiler results before continuing."));
+        return Result;
+    }
 
     TSharedPtr<FJsonObject> SaveCurrentLevel()
     {
@@ -481,7 +555,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("0.6.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("0.7.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
@@ -492,10 +566,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("set_actor_transform")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_blueprint")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("save_current_level")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_variable")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -508,7 +583,8 @@ namespace
                                 else if (Command == TEXT("spawn_actor")) CommandResult = SpawnActor(Payload);
                                 else if (Command == TEXT("set_actor_transform")) CommandResult = SetActorTransform(Payload);
                                 else if (Command == TEXT("inspect_blueprint")) CommandResult = InspectBlueprint(Payload);
-                                else CommandResult = SaveCurrentLevel();
+                                else if (Command == TEXT("save_current_level")) CommandResult = SaveCurrentLevel();
+                                else CommandResult = AddBlueprintVariable(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
