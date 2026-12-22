@@ -5,13 +5,21 @@
 #include "HAL/PlatformFileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
-#include "Misc/CommandLine.h"
+#include "Misc/App.h"
+#include "Misc/EngineVersion.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "IPAddress.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Dom/JsonObject.h"
+#include "Async/Async.h"
+#include "Editor.h"
+#include "Engine/World.h"
+#include "Engine/Level.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/AssetData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTheOtherSideAI, Log, All);
 
@@ -19,6 +27,84 @@ namespace
 {
     constexpr uint32 BridgePort = 47831;
     constexpr int32 MaxRequestBytes = 8192;
+    constexpr int32 MaxAssetResults = 100;
+
+    TSharedPtr<FJsonObject> MakeError(const FString& Error)
+    {
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), false);
+        Result->SetStringField(TEXT("error"), Error);
+        return Result;
+    }
+
+    TSharedPtr<FJsonObject> GetProjectInfo()
+    {
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("project_name"), FApp::GetProjectName());
+        Result->SetStringField(TEXT("project_file"), FPaths::GetProjectFilePath());
+        Result->SetStringField(TEXT("engine_version"), FEngineVersion::Current().ToString());
+
+        UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+        Result->SetStringField(TEXT("current_map"), World ? World->GetMapName() : FString());
+        Result->SetNumberField(TEXT("actor_count"), World && World->GetCurrentLevel() ? World->GetCurrentLevel()->Actors.Num() : 0);
+        Result->SetBoolField(TEXT("editor_world_available"), World != nullptr);
+        return Result;
+    }
+
+    TSharedPtr<FJsonObject> ListAssets(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString Path = TEXT("/Game");
+        if (Payload.IsValid())
+        {
+            FString RequestedPath;
+            if (Payload->TryGetStringField(TEXT("path"), RequestedPath) && !RequestedPath.IsEmpty())
+                Path = RequestedPath;
+        }
+        if (!Path.StartsWith(TEXT("/Game")) && !Path.StartsWith(TEXT("/Engine")))
+            return MakeError(TEXT("Asset path must begin with /Game or /Engine."));
+
+        int32 Limit = MaxAssetResults;
+        if (Payload.IsValid())
+        {
+            double RequestedLimit = 0;
+            if (Payload->TryGetNumberField(TEXT("limit"), RequestedLimit))
+                Limit = FMath::Clamp(static_cast<int32>(RequestedLimit), 1, MaxAssetResults);
+        }
+
+        FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+        TArray<FAssetData> Assets;
+        AssetRegistryModule.Get().GetAssetsByPath(FName(*Path), Assets, true);
+
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        TArray<TSharedPtr<FJsonValue>> Items;
+        const int32 Count = FMath::Min(Assets.Num(), Limit);
+        for (int32 Index = 0; Index < Count; ++Index)
+        {
+            const FAssetData& Asset = Assets[Index];
+            TSharedPtr<FJsonObject> Item = MakeShared<FJsonObject>();
+            Item->SetStringField(TEXT("name"), Asset.AssetName.ToString());
+            Item->SetStringField(TEXT("class"), Asset.AssetClassPath.ToString());
+            Item->SetStringField(TEXT("package"), Asset.PackageName.ToString());
+            Item->SetStringField(TEXT("path"), Asset.PackagePath.ToString());
+            Items.Add(MakeShared<FJsonValueObject>(Item));
+        }
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("query_path"), Path);
+        Result->SetNumberField(TEXT("count"), Items.Num());
+        Result->SetNumberField(TEXT("total_found"), Assets.Num());
+        Result->SetBoolField(TEXT("truncated"), Assets.Num() > Items.Num());
+        Result->SetArrayField(TEXT("assets"), Items);
+        return Result;
+    }
+
+    FString SerializeJson(const TSharedPtr<FJsonObject>& Object)
+    {
+        FString Output;
+        const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Output);
+        FJsonSerializer::Serialize(Object.ToSharedRef(), Writer);
+        return Output;
+    }
 
     class FTheOtherSideAIBridge final : public FRunnable
     {
@@ -82,11 +168,10 @@ namespace
                 Client->SetNonBlocking(false);
 
                 uint8 Buffer[MaxRequestBytes + 1] = {};
-                int32 BytesRead = 0;
                 FString Request;
                 while (!bStopRequested && Request.Len() < MaxRequestBytes)
                 {
-                    BytesRead = 0;
+                    int32 BytesRead = 0;
                     if (!Client->Recv(Buffer, MaxRequestBytes, BytesRead, ESocketReceiveFlags::None) || BytesRead <= 0)
                         break;
                     Buffer[BytesRead] = 0;
@@ -105,13 +190,39 @@ namespace
                     {
                         const FString SuppliedToken = Payload->GetStringField(TEXT("token"));
                         const FString Command = Payload->GetStringField(TEXT("command"));
-                        if (SuppliedToken == Token && Command == TEXT("ping"))
+                        if (SuppliedToken != Token)
                         {
-                            Response = TEXT("{\"ok\":true,\"plugin\":\"TheOtherSideAI\",\"version\":\"0.1.0\",\"capabilities\":[\"ping\"]}\n");
+                            Response = SerializeJson(MakeError(TEXT("unauthorized"))) + TEXT("\n");
                         }
-                        else if (SuppliedToken != Token)
+                        else if (Command == TEXT("ping"))
                         {
-                            Response = TEXT("{\"ok\":false,\"error\":\"unauthorized\"}\n");
+                            TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
+                            Ping->SetBoolField(TEXT("ok"), true);
+                            Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
+                            Ping->SetStringField(TEXT("version"), TEXT("0.2.0"));
+                            Ping->SetArrayField(TEXT("capabilities"), {
+                                MakeShared<FJsonValueString>(TEXT("ping")),
+                                MakeShared<FJsonValueString>(TEXT("get_project_info")),
+                                MakeShared<FJsonValueString>(TEXT("list_assets"))
+                            });
+                            Response = SerializeJson(Ping) + TEXT("\n");
+                        }
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets"))
+                        {
+                            TSharedPtr<FJsonObject> CommandResult;
+                            FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
+                            AsyncTask(ENamedThreads::GameThread, [Command, Payload, &CommandResult, Completed]()
+                            {
+                                CommandResult = Command == TEXT("get_project_info") ? GetProjectInfo() : ListAssets(Payload);
+                                Completed->Trigger();
+                            });
+                            Completed->Wait();
+                            FPlatformProcess::ReturnSynchEventToPool(Completed);
+                            Response = SerializeJson(CommandResult) + TEXT("\n");
+                        }
+                        else
+                        {
+                            Response = SerializeJson(MakeError(TEXT("unknown_command"))) + TEXT("\n");
                         }
                     }
                 }
