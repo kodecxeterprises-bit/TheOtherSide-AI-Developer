@@ -202,6 +202,57 @@ namespace
 
 
 
+
+    TSharedPtr<FJsonObject> CreateBlueprintAsset(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString FolderPath, AssetNameString, ParentClassPath;
+        if (!Payload.IsValid() ||
+            !Payload->TryGetStringField(TEXT("folder_path"), FolderPath) ||
+            !Payload->TryGetStringField(TEXT("asset_name"), AssetNameString) ||
+            !Payload->TryGetStringField(TEXT("parent_class_path"), ParentClassPath))
+            return MakeError(TEXT("folder_path, asset_name, and parent_class_path are required."));
+        if (!FolderPath.StartsWith(TEXT("/Game/")) || FolderPath.Contains(TEXT("..")) ||
+            AssetNameString.IsEmpty() || AssetNameString.Len() > 64 ||
+            AssetNameString.Contains(TEXT("/")) || AssetNameString.Contains(TEXT(".")) || AssetNameString.Contains(TEXT(" ")))
+            return MakeError(TEXT("Use a valid /Game/ folder path and a simple asset name without spaces, dots, or slashes."));
+        const FString PackageName = FolderPath / AssetNameString;
+        if (!FPackageName::IsValidLongPackageName(PackageName))
+            return MakeError(TEXT("The requested Blueprint package path is invalid."));
+        UClass* ParentClass = LoadObject<UClass>(nullptr, *ParentClassPath);
+        if (!ParentClass || ParentClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+            return MakeError(TEXT("The requested Blueprint parent class is missing, abstract, or deprecated."));
+        UPackage* Package = CreatePackage(*PackageName);
+        if (!Package)
+            return MakeError(TEXT("Unreal could not create the requested Blueprint package."));
+        if (FindObject<UObject>(Package, *AssetNameString))
+            return MakeError(TEXT("An asset with that name already exists in the requested folder."));
+
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "CreateBlueprintAsset", "TheOtherSideAI: Create Blueprint"));
+        Package->Modify();
+        UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
+            ParentClass, Package, FName(*AssetNameString), BPTYPE_Normal, FName(TEXT("TheOtherSideAI")));
+        if (!Blueprint)
+            return MakeError(TEXT("Unreal failed to create the Blueprint asset."));
+        FAssetRegistryModule::AssetCreated(Blueprint);
+        Blueprint->MarkPackageDirty();
+        FKismetEditorUtilities::CompileBlueprint(Blueprint);
+        TArray<UPackage*> PackagesToSave;
+        PackagesToSave.Add(Package);
+        const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true);
+
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), bSaved && Blueprint->Status != BS_Error);
+        Result->SetStringField(TEXT("name"), Blueprint->GetName());
+        Result->SetStringField(TEXT("object_path"), Blueprint->GetPathName());
+        Result->SetStringField(TEXT("parent_class"), ParentClass->GetPathName());
+        Result->SetStringField(TEXT("compile_status"), Blueprint->Status == BS_Error ? TEXT("Error") : TEXT("Compiled"));
+        Result->SetBoolField(TEXT("saved"), bSaved);
+        Result->SetStringField(TEXT("message"), bSaved && Blueprint->Status != BS_Error
+            ? TEXT("Blueprint asset created, compiled, and saved.")
+            : TEXT("Blueprint was created but compile or save did not complete successfully."));
+        return Result;
+    }
+
     TSharedPtr<FJsonObject> AddBlueprintVariable(const TSharedPtr<FJsonObject>& Payload)
     {
         FString ObjectPath, VariableNameString, TypeName, DefaultValue;
@@ -555,7 +606,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("0.7.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("0.8.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
@@ -567,10 +618,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_blueprint")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("save_current_level")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_variable")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("create_blueprint_asset")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -584,7 +636,8 @@ namespace
                                 else if (Command == TEXT("set_actor_transform")) CommandResult = SetActorTransform(Payload);
                                 else if (Command == TEXT("inspect_blueprint")) CommandResult = InspectBlueprint(Payload);
                                 else if (Command == TEXT("save_current_level")) CommandResult = SaveCurrentLevel();
-                                else CommandResult = AddBlueprintVariable(Payload);
+                                else if (Command == TEXT("add_blueprint_variable")) CommandResult = AddBlueprintVariable(Payload);
+                                else CommandResult = CreateBlueprintAsset(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
