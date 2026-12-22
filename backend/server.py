@@ -84,6 +84,23 @@ FUNCTION_DECLARATIONS = [
             },
         ),
     ),
+    types.FunctionDeclaration(
+        name="get_unreal_level_actors",
+        description="Inspect actors in the currently open Unreal Editor level. Returns actor names, labels, classes, object paths, and whether results were truncated. Read-only.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={"limit": types.Schema(type=types.Type.INTEGER, description="Maximum actors to return, from 1 to 200.")},
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="inspect_unreal_asset",
+        description="Inspect a specific Unreal asset using its exact object_path from list_unreal_assets. Returns Asset Registry metadata and tags. Read-only.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
+            required=["object_path"],
+        ),
+    )
 ]
 TOOL = types.Tool(function_declarations=FUNCTION_DECLARATIONS)
 
@@ -628,6 +645,10 @@ def chat(request: ChatRequest):
                         result = send_bridge_command(project_root(), "get_project_info")
                     elif call.name == "list_unreal_assets":
                         result = send_bridge_command(project_root(), "list_assets", args)
+                    elif call.name == "get_unreal_level_actors":
+                        result = send_bridge_command(project_root(), "get_level_actors", args)
+                    elif call.name == "inspect_unreal_asset":
+                        result = send_bridge_command(project_root(), "inspect_asset", args)
                     else:
                         result = {"error": "Unknown tool"}
                 except Exception as exc:
