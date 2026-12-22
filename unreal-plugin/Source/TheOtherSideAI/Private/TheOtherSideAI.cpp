@@ -88,6 +88,7 @@ namespace
             Item->SetStringField(TEXT("class"), Asset.AssetClassPath.ToString());
             Item->SetStringField(TEXT("package"), Asset.PackageName.ToString());
             Item->SetStringField(TEXT("path"), Asset.PackagePath.ToString());
+            Item->SetStringField(TEXT("object_path"), Asset.GetSoftObjectPath().ToString());
             Items.Add(MakeShared<FJsonValueObject>(Item));
         }
         Result->SetBoolField(TEXT("ok"), true);
@@ -163,10 +164,6 @@ namespace
             Result->SetStringField(TEXT("class"), Asset.AssetClassPath.ToString());
             Result->SetStringField(TEXT("package"), Asset.PackageName.ToString());
             Result->SetStringField(TEXT("object_path"), Asset.GetSoftObjectPath().ToString());
-            TSharedPtr<FJsonObject> Tags = MakeShared<FJsonObject>();
-            for (const TPair<FName, FString>& Tag : Asset.TagsAndValues)
-                Tags->SetStringField(Tag.Key.ToString(), Tag.Value);
-            Result->SetObjectField(TEXT("registry_tags"), Tags);
             return Result;
         }
         return MakeError(TEXT("Asset was not found in the Asset Registry."));
