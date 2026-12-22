@@ -18,6 +18,7 @@ public class TheOtherSideAI : ModuleRules
             "AssetRegistry",
             "EdGraph",
             "BlueprintGraph",
+            "KismetCompiler",
             "UnrealEd"
         });
     }
