@@ -98,6 +98,79 @@ namespace
         return Result;
     }
 
+    TSharedPtr<FJsonObject> GetLevelActors(const TSharedPtr<FJsonObject>& Payload)
+    {
+        int32 Limit = 100;
+        if (Payload.IsValid())
+        {
+            double RequestedLimit = 0;
+            if (Payload->TryGetNumberField(TEXT("limit"), RequestedLimit))
+                Limit = FMath::Clamp(static_cast<int32>(RequestedLimit), 1, 200);
+        }
+
+        UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+        if (!World || !World->GetCurrentLevel())
+            return MakeError(TEXT("No editor level is currently available."));
+
+        TArray<TSharedPtr<FJsonValue>> Items;
+        int32 Total = 0;
+        for (AActor* Actor : World->GetCurrentLevel()->Actors)
+        {
+            if (!IsValid(Actor)) continue;
+            ++Total;
+            if (Items.Num() >= Limit) continue;
+
+            TSharedPtr<FJsonObject> Item = MakeShared<FJsonObject>();
+            Item->SetStringField(TEXT("name"), Actor->GetName());
+            Item->SetStringField(TEXT("label"), Actor->GetActorLabel());
+            Item->SetStringField(TEXT("class"), Actor->GetClass()->GetPathName());
+            Item->SetStringField(TEXT("object_path"), Actor->GetPathName());
+            Item->SetBoolField(TEXT("is_editor_only"), Actor->IsEditorOnly());
+            Items.Add(MakeShared<FJsonValueObject>(Item));
+        }
+
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("level"), World->GetMapName());
+        Result->SetNumberField(TEXT("count"), Items.Num());
+        Result->SetNumberField(TEXT("total_found"), Total);
+        Result->SetBoolField(TEXT("truncated"), Total > Items.Num());
+        Result->SetArrayField(TEXT("actors"), Items);
+        return Result;
+    }
+
+    TSharedPtr<FJsonObject> InspectAsset(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) || ObjectPath.IsEmpty())
+            return MakeError(TEXT("object_path is required."));
+
+        if (!ObjectPath.StartsWith(TEXT("/Game/")) && !ObjectPath.StartsWith(TEXT("/Engine/")))
+            return MakeError(TEXT("Asset object path must begin with /Game/ or /Engine/."));
+
+        FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+        TArray<FAssetData> Assets;
+        AssetRegistryModule.Get().GetAssetsByPath(FName(*FPackageName::GetLongPackagePath(ObjectPath)), Assets, true);
+
+        for (const FAssetData& Asset : Assets)
+        {
+            if (Asset.GetSoftObjectPath().ToString() != ObjectPath) continue;
+
+            TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+            Result->SetBoolField(TEXT("ok"), true);
+            Result->SetStringField(TEXT("name"), Asset.AssetName.ToString());
+            Result->SetStringField(TEXT("class"), Asset.AssetClassPath.ToString());
+            Result->SetStringField(TEXT("package"), Asset.PackageName.ToString());
+            Result->SetStringField(TEXT("object_path"), Asset.GetSoftObjectPath().ToString());
+            TSharedPtr<FJsonObject> Tags = MakeShared<FJsonObject>();
+            for (const TPair<FName, FString>& Tag : Asset.TagsAndValues)
+                Tags->SetStringField(Tag.Key.ToString(), Tag.Value);
+            Result->SetObjectField(TEXT("registry_tags"), Tags);
+            return Result;
+        }
+        return MakeError(TEXT("Asset was not found in the Asset Registry."));
+    }
+
     FString SerializeJson(const TSharedPtr<FJsonObject>& Object)
     {
         FString Output;
@@ -203,17 +276,17 @@ namespace
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
-                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("list_assets")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("list_assets")));\n                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_level_actors")));\n                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_asset")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
                             AsyncTask(ENamedThreads::GameThread, [Command, Payload, &CommandResult, Completed]()
                             {
-                                CommandResult = Command == TEXT("get_project_info") ? GetProjectInfo() : ListAssets(Payload);
+                                if (Command == TEXT("get_project_info")) CommandResult = GetProjectInfo();\n                                else if (Command == TEXT("list_assets")) CommandResult = ListAssets(Payload);\n                                else if (Command == TEXT("get_level_actors")) CommandResult = GetLevelActors(Payload);\n                                else CommandResult = InspectAsset(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
