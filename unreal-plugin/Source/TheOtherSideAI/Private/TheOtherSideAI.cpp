@@ -216,7 +216,7 @@ namespace
             AssetNameString.Contains(TEXT("/")) || AssetNameString.Contains(TEXT(".")) || AssetNameString.Contains(TEXT(" ")))
             return MakeError(TEXT("Use a valid /Game/ folder path and a simple asset name without spaces, dots, or slashes."));
         const FString PackageName = FolderPath + TEXT("/") + AssetNameString;
-        if (!FPackageName::IsValidLongPackageName(PackageName))
+        if (!FPackageName::IsValidLongPackageName(PackageName, false, static_cast<FPackageName::EErrorCode*>(nullptr)))
             return MakeError(TEXT("The requested Blueprint package path is invalid."));
         if (FPackageName::DoesPackageExist(PackageName, nullptr, false))
             return MakeError(TEXT("A package already exists at the requested Blueprint path."));
