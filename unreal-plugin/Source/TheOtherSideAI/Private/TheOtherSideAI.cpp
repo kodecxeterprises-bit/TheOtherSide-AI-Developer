@@ -218,6 +218,11 @@ namespace
         const FString PackageName = FolderPath + TEXT("/") + AssetNameString;
         if (!FPackageName::IsValidLongPackageName(PackageName))
             return MakeError(TEXT("The requested Blueprint package path is invalid."));
+        if (FPackageName::DoesPackageExist(PackageName))
+            return MakeError(TEXT("A package already exists at the requested Blueprint path."));
+        const FString FolderOnDisk = FPackageName::LongPackageNameToFilename(FolderPath, FPaths::ProjectContentDir());
+        if (!IFileManager::Get().MakeDirectory(*FolderOnDisk, true))
+            return MakeError(TEXT("Unreal could not create the requested Content folder."));
         UClass* ParentClass = LoadObject<UClass>(nullptr, *ParentClassPath);
         if (!ParentClass || ParentClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
             return MakeError(TEXT("The requested Blueprint parent class is missing, abstract, or deprecated."));
