@@ -33,7 +33,7 @@ from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.0.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
@@ -131,6 +131,22 @@ FUNCTION_DECLARATIONS = [
                 "y": types.Schema(type=types.Type.NUMBER),
             },
             required=["object_path", "graph_name", "function_class_path", "function_name"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="add_blueprint_event_node",
+        description="Add a native event override or a custom event to a Blueprint Event Graph. Provide object_path, graph_name (usually EventGraph), event_name, and optionally owner_class_path for an existing native event such as /Script/Engine.Actor with ReceiveBeginPlay. Omit owner_class_path to create a custom event. The Blueprint is compiled and saved. Approval mode previews only; autonomous mode executes.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "object_path": types.Schema(type=types.Type.STRING),
+                "graph_name": types.Schema(type=types.Type.STRING),
+                "event_name": types.Schema(type=types.Type.STRING),
+                "owner_class_path": types.Schema(type=types.Type.STRING),
+                "x": types.Schema(type=types.Type.NUMBER),
+                "y": types.Schema(type=types.Type.NUMBER),
+            },
+            required=["object_path", "graph_name", "event_name"],
         ),
     ),
     types.FunctionDeclaration(
@@ -806,6 +822,12 @@ def chat(request: ChatRequest):
                             result["mode"] = "autonomous"
                     elif call.name == "inspect_unreal_blueprint":
                         result = send_bridge_command(project_root(), "inspect_blueprint", args)
+                    elif call.name == "add_blueprint_event_node":
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "add_blueprint_event_node", "arguments": args, "message": "Preview only. No Blueprint event node was created."}
+                        else:
+                            result = send_bridge_command(project_root(), "add_blueprint_event_node", args)
+                            result["mode"] = "autonomous"
                     elif call.name in {"add_blueprint_call_function_node", "connect_blueprint_pins"}:
                         command = call.name
                         if request.mode == "approval":
