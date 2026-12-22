@@ -1,9 +1,9 @@
 {
   "FileVersion": 3,
-  "Version": 9,
-  "VersionName": "0.9.0",
+  "Version": 10,
+  "VersionName": "1.0.0",
   "FriendlyName": "The Other Side AI",
-  "Description": "Authenticated localhost bridge with live Unreal level actor editing and Blueprint asset and function creation, inspection, variable authoring and level saving for THE OTHER SIDE AI DEVELOPER.",
+  "Description": "Authenticated localhost bridge with live Unreal level actor editing and Blueprint asset/function creation, graph node/pin editing, inspection, variable authoring and level saving for THE OTHER SIDE AI DEVELOPER.",
   "Category": "Editor",
   "CreatedBy": "Kodecx Enterprises",
   "CanContainContent": false,
