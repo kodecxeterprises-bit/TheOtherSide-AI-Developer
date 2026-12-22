@@ -713,7 +713,7 @@ def chat(request: ChatRequest):
     client = _client()
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     try:
-        for _ in range(5):
+        for _ in range(16):
             response = client.models.generate_content(
                 model=model,
                 contents=history,
@@ -797,7 +797,7 @@ def chat(request: ChatRequest):
                     result = {"error": str(exc)}
                 function_responses.append(types.Part.from_function_response(name=call.name, response=result))
             history.append(types.Content(role="user", parts=function_responses))
-        answer = "I reached the tool-call limit for this turn. Please narrow the request and try again."
+        answer = "I reached the 16-round tool-call safety limit for this turn. The operations completed so far are reported above; continue with a narrower follow-up to resume safely."
         save_message(conversation_id, "assistant", answer)
         return {"reply": answer, "session_id": conversation_id}
     except HTTPException:
