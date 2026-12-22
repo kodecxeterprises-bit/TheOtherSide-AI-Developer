@@ -218,7 +218,7 @@ namespace
         const FString PackageName = FolderPath + TEXT("/") + AssetNameString;
         if (!FPackageName::IsValidLongPackageName(PackageName))
             return MakeError(TEXT("The requested Blueprint package path is invalid."));
-        if (FPackageName::DoesPackageExist(PackageName))
+        if (FPackageName::DoesPackageExist(PackageName, nullptr, false))
             return MakeError(TEXT("A package already exists at the requested Blueprint path."));
         const FString FolderOnDisk = FPaths::Combine(FPaths::ProjectContentDir(), FolderPath.Mid(6));
         if (!IFileManager::Get().MakeDirectory(*FolderOnDisk, true))
