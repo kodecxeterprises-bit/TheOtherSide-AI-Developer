@@ -25,6 +25,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraph/EdGraphSchema_K2.h"
+#include "K2Node_CallFunction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraphPin.h"
@@ -204,6 +205,133 @@ namespace
 
 
 
+
+
+    UEdGraph* FindBlueprintGraph(UBlueprint* Blueprint, const FString& GraphName)
+    {
+        if (!Blueprint) return nullptr;
+        auto FindIn = [&GraphName](const auto& GraphArray) -> UEdGraph*
+        {
+            for (const auto& GraphReference : GraphArray)
+            {
+                UEdGraph* Graph = GraphReference;
+                if (IsValid(Graph) && (Graph->GetName() == GraphName || Graph->GetPathName() == GraphName))
+                    return Graph;
+            }
+            return nullptr;
+        };
+        if (UEdGraph* Graph = FindIn(Blueprint->UbergraphPages)) return Graph;
+        if (UEdGraph* Graph = FindIn(Blueprint->FunctionGraphs)) return Graph;
+        return FindIn(Blueprint->MacroGraphs);
+    }
+
+    bool CompileAndSaveBlueprint(UBlueprint* Blueprint)
+    {
+        if (!Blueprint) return false;
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+        FKismetEditorUtilities::CompileBlueprint(Blueprint);
+        if (Blueprint->Status == BS_Error) return false;
+        TArray<UPackage*> PackagesToSave;
+        PackagesToSave.Add(Blueprint->GetOutermost());
+        return UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true);
+    }
+
+    TSharedPtr<FJsonObject> AddBlueprintCallFunctionNode(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, GraphName, FunctionClassPath, FunctionName;
+        if (!Payload.IsValid() ||
+            !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("graph_name"), GraphName) ||
+            !Payload->TryGetStringField(TEXT("function_class_path"), FunctionClassPath) ||
+            !Payload->TryGetStringField(TEXT("function_name"), FunctionName))
+            return MakeError(TEXT("object_path, graph_name, function_class_path, and function_name are required."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        if (!Blueprint || !ObjectPath.StartsWith(TEXT("/Game/")))
+            return MakeError(TEXT("The requested project Blueprint could not be loaded."));
+        UEdGraph* Graph = FindBlueprintGraph(Blueprint, GraphName);
+        if (!Graph || !Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
+            return MakeError(TEXT("The requested K2 graph was not found in the Blueprint."));
+        UClass* FunctionClass = LoadObject<UClass>(nullptr, *FunctionClassPath);
+        UFunction* Function = FunctionClass ? FunctionClass->FindFunctionByName(FName(*FunctionName)) : nullptr;
+        if (!Function || !Function->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintPure | FUNC_BlueprintEvent))
+            return MakeError(TEXT("The requested function is missing or is not exposed to Blueprint."));
+
+        double X = 0, Y = 0;
+        Payload->TryGetNumberField(TEXT("x"), X);
+        Payload->TryGetNumberField(TEXT("y"), Y);
+        if (!FMath::IsFinite(X) || !FMath::IsFinite(Y) || FMath::Abs(X) > 1000000 || FMath::Abs(Y) > 1000000)
+            return MakeError(TEXT("Node coordinates must be finite and within the supported range."));
+
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintCallNode", "TheOtherSideAI: Add Blueprint Call Node"));
+        Blueprint->Modify();
+        Graph->Modify();
+        UK2Node_CallFunction* Node = NewObject<UK2Node_CallFunction>(Graph);
+        if (!Node) return MakeError(TEXT("Unreal could not allocate the Blueprint call node."));
+        Node->SetFromFunction(Function);
+        Node->NodePosX = static_cast<int32>(X);
+        Node->NodePosY = static_cast<int32>(Y);
+        Graph->AddNode(Node, true, false);
+        Node->CreateNewGuid();
+        Node->PostPlacedNewNode();
+        Node->AllocateDefaultPins();
+        if (!CompileAndSaveBlueprint(Blueprint))
+            return MakeError(TEXT("The call node was added, but Blueprint compilation or saving failed. Inspect compiler results."));
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("node_guid"), Node->NodeGuid.ToString());
+        Result->SetStringField(TEXT("node_title"), Node->GetNodeTitle(ENodeTitleType::ListView).ToString());
+        Result->SetStringField(TEXT("graph"), Graph->GetName());
+        Result->SetStringField(TEXT("message"), TEXT("Blueprint call-function node added, compiled, and saved. Pins can now be connected by node GUID and pin name."));
+        return Result;
+    }
+
+    TSharedPtr<FJsonObject> ConnectBlueprintPins(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, GraphName, SourceGuidString, SourcePinName, TargetGuidString, TargetPinName;
+        if (!Payload.IsValid() ||
+            !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("graph_name"), GraphName) ||
+            !Payload->TryGetStringField(TEXT("source_node_guid"), SourceGuidString) ||
+            !Payload->TryGetStringField(TEXT("source_pin_name"), SourcePinName) ||
+            !Payload->TryGetStringField(TEXT("target_node_guid"), TargetGuidString) ||
+            !Payload->TryGetStringField(TEXT("target_pin_name"), TargetPinName))
+            return MakeError(TEXT("Blueprint path, graph name, both node GUIDs, and both pin names are required."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        if (!Blueprint || !ObjectPath.StartsWith(TEXT("/Game/")))
+            return MakeError(TEXT("The requested project Blueprint could not be loaded."));
+        UEdGraph* Graph = FindBlueprintGraph(Blueprint, GraphName);
+        if (!Graph || !Graph->GetSchema())
+            return MakeError(TEXT("The requested graph was not found."));
+        FGuid SourceGuid, TargetGuid;
+        if (!FGuid::Parse(SourceGuidString, SourceGuid) || !FGuid::Parse(TargetGuidString, TargetGuid))
+            return MakeError(TEXT("Node GUIDs must be valid GUID strings."));
+        UEdGraphNode* SourceNode = nullptr;
+        UEdGraphNode* TargetNode = nullptr;
+        for (UEdGraphNode* Node : Graph->Nodes)
+        {
+            if (!IsValid(Node)) continue;
+            if (Node->NodeGuid == SourceGuid) SourceNode = Node;
+            if (Node->NodeGuid == TargetGuid) TargetNode = Node;
+        }
+        if (!SourceNode || !TargetNode)
+            return MakeError(TEXT("One or both nodes were not found in the selected graph."));
+        UEdGraphPin* SourcePin = SourceNode->FindPin(FName(*SourcePinName));
+        UEdGraphPin* TargetPin = TargetNode->FindPin(FName(*TargetPinName));
+        if (!SourcePin || !TargetPin)
+            return MakeError(TEXT("One or both pins were not found. Inspect the Blueprint again for current pin names."));
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "ConnectBlueprintPins", "TheOtherSideAI: Connect Blueprint Pins"));
+        Blueprint->Modify();
+        Graph->Modify();
+        if (!Graph->GetSchema()->TryCreateConnection(SourcePin, TargetPin))
+            return MakeError(TEXT("The Unreal Blueprint graph schema rejected this pin connection."));
+        if (!CompileAndSaveBlueprint(Blueprint))
+            return MakeError(TEXT("The pin connection was made, but Blueprint compilation or saving failed. Inspect compiler results."));
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("graph"), Graph->GetName());
+        Result->SetStringField(TEXT("message"), TEXT("Blueprint pins connected, Blueprint compiled, and asset saved."));
+        return Result;
+    }
 
     TSharedPtr<FJsonObject> CreateBlueprintFunction(const TSharedPtr<FJsonObject>& Payload)
     {
@@ -658,7 +786,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("0.9.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("1.0.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
@@ -672,10 +800,12 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_variable")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("create_blueprint_asset")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("create_blueprint_function")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_call_function_node")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("connect_blueprint_pins")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -691,7 +821,9 @@ namespace
                                 else if (Command == TEXT("save_current_level")) CommandResult = SaveCurrentLevel();
                                 else if (Command == TEXT("add_blueprint_variable")) CommandResult = AddBlueprintVariable(Payload);
                                 else if (Command == TEXT("create_blueprint_asset")) CommandResult = CreateBlueprintAsset(Payload);
-                                else CommandResult = CreateBlueprintFunction(Payload);
+                                else if (Command == TEXT("create_blueprint_function")) CommandResult = CreateBlueprintFunction(Payload);
+                                else if (Command == TEXT("add_blueprint_call_function_node")) CommandResult = AddBlueprintCallFunctionNode(Payload);
+                                else CommandResult = ConnectBlueprintPins(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
