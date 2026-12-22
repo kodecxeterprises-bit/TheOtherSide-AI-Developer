@@ -33,7 +33,7 @@ from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.6.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.7.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
@@ -109,6 +109,20 @@ FUNCTION_DECLARATIONS = [
             type=types.Type.OBJECT,
             properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
             required=["object_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="add_blueprint_variable",
+        description="Add a typed member variable to an existing project Blueprint, compile it, and save that Blueprint asset. Supported types: bool, int, int64, float, double, string, name, text, vector, rotator, transform. Inspect the Blueprint first and avoid duplicate or inherited variable names. Approval mode returns a preview only; autonomous mode performs the editor transaction, compiles, and saves the asset.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "object_path": types.Schema(type=types.Type.STRING),
+                "variable_name": types.Schema(type=types.Type.STRING),
+                "type": types.Schema(type=types.Type.STRING),
+                "default_value": types.Schema(type=types.Type.STRING),
+            },
+            required=["object_path", "variable_name", "type"],
         ),
     ),
     types.FunctionDeclaration(
@@ -729,6 +743,12 @@ def chat(request: ChatRequest):
                             result["mode"] = "autonomous"
                     elif call.name == "inspect_unreal_blueprint":
                         result = send_bridge_command(project_root(), "inspect_blueprint", args)
+                    elif call.name == "add_blueprint_variable":
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "add_blueprint_variable", "arguments": args, "message": "Preview only. No Blueprint was modified, compiled, or saved."}
+                        else:
+                            result = send_bridge_command(project_root(), "add_blueprint_variable", args)
+                            result["mode"] = "autonomous"
                     elif call.name == "save_unreal_current_level":
                         if request.mode == "approval":
                             result = {"ok": True, "approval_required": True, "mode": "approval", "message": "Preview only. No level has been saved."}
