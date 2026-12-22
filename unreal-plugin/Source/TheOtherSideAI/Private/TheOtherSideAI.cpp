@@ -28,6 +28,13 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_Event.h"
 #include "K2Node_CustomEvent.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/SCS_Node.h"
+#include "Components/ActorComponent.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraphPin.h"
@@ -588,6 +595,188 @@ namespace
         return Result;
     }
 
+
+    bool ParseBlueprintPinType(const FString& TypeName, FEdGraphPinType& OutType)
+    {
+        const FString Type = TypeName.ToLower();
+        if (Type == TEXT("bool")) OutType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
+        else if (Type == TEXT("int")) OutType.PinCategory = UEdGraphSchema_K2::PC_Int;
+        else if (Type == TEXT("int64")) OutType.PinCategory = UEdGraphSchema_K2::PC_Int64;
+        else if (Type == TEXT("float")) OutType.PinCategory = UEdGraphSchema_K2::PC_Float;
+        else if (Type == TEXT("double")) OutType.PinCategory = UEdGraphSchema_K2::PC_Double;
+        else if (Type == TEXT("string")) OutType.PinCategory = UEdGraphSchema_K2::PC_String;
+        else if (Type == TEXT("name")) OutType.PinCategory = UEdGraphSchema_K2::PC_Name;
+        else if (Type == TEXT("text")) OutType.PinCategory = UEdGraphSchema_K2::PC_Text;
+        else if (Type == TEXT("vector")) { OutType.PinCategory = UEdGraphSchema_K2::PC_Struct; OutType.PinSubCategoryObject = TBaseStructure<FVector>::Get(); }
+        else if (Type == TEXT("rotator")) { OutType.PinCategory = UEdGraphSchema_K2::PC_Struct; OutType.PinSubCategoryObject = TBaseStructure<FRotator>::Get(); }
+        else if (Type == TEXT("transform")) { OutType.PinCategory = UEdGraphSchema_K2::PC_Struct; OutType.PinSubCategoryObject = TBaseStructure<FTransform>::Get(); }
+        else return false;
+        return true;
+    }
+
+    TSharedPtr<FJsonObject> AddBlueprintVariableNode(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, GraphName, VariableName, NodeKind;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("graph_name"), GraphName) ||
+            !Payload->TryGetStringField(TEXT("variable_name"), VariableName) ||
+            !Payload->TryGetStringField(TEXT("node_kind"), NodeKind))
+            return MakeError(TEXT("object_path, graph_name, variable_name, and node_kind are required."));
+        if (!ObjectPath.StartsWith(TEXT("/Game/")) || VariableName.IsEmpty() ||
+            (NodeKind != TEXT("get") && NodeKind != TEXT("set")))
+            return MakeError(TEXT("Use a project Blueprint, a valid variable name, and node_kind get or set."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        UEdGraph* Graph = Blueprint ? FindBlueprintGraph(Blueprint, GraphName) : nullptr;
+        if (!Blueprint || !Graph || !Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
+            return MakeError(TEXT("The project Blueprint or requested K2 graph could not be found."));
+        const FName MemberName(*VariableName);
+        bool bDeclared = false;
+        for (const FBPVariableDescription& Variable : Blueprint->NewVariables)
+            if (Variable.VarName == MemberName) { bDeclared = true; break; }
+        if (!bDeclared)
+            return MakeError(TEXT("Only variables declared on this Blueprint can be targeted. Inspect the Blueprint and add the variable first."));
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintVariableNode", "TheOtherSideAI: Add Variable Node"));
+        Blueprint->Modify();
+        Graph->Modify();
+        UK2Node* NewNode = nullptr;
+        if (NodeKind == TEXT("get"))
+        {
+            UK2Node_VariableGet* Getter = NewObject<UK2Node_VariableGet>(Graph);
+            Getter->VariableReference.SetSelfMember(MemberName);
+            NewNode = Getter;
+        }
+        else
+        {
+            UK2Node_VariableSet* Setter = NewObject<UK2Node_VariableSet>(Graph);
+            Setter->VariableReference.SetSelfMember(MemberName);
+            NewNode = Setter;
+        }
+        double X = 0, Y = 0;
+        Payload->TryGetNumberField(TEXT("x"), X); Payload->TryGetNumberField(TEXT("y"), Y);
+        if (!FMath::IsFinite(X) || !FMath::IsFinite(Y) || FMath::Abs(X) > 1000000 || FMath::Abs(Y) > 1000000)
+            return MakeError(TEXT("Node coordinates must be finite and within the supported range."));
+        NewNode->NodePosX = static_cast<int32>(X); NewNode->NodePosY = static_cast<int32>(Y);
+        Graph->AddNode(NewNode, true, false);
+        NewNode->CreateNewGuid(); NewNode->PostPlacedNewNode(); NewNode->AllocateDefaultPins();
+        if (!CompileAndSaveBlueprint(Blueprint))
+            return MakeError(TEXT("Variable node was added, but Blueprint compilation or saving failed."));
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("node_guid"), NewNode->NodeGuid.ToString());
+        Result->SetStringField(TEXT("node_kind"), NodeKind);
+        Result->SetStringField(TEXT("variable_name"), VariableName);
+        Result->SetStringField(TEXT("graph"), Graph->GetName());
+        Result->SetStringField(TEXT("message"), TEXT("Blueprint variable node added, compiled, and saved."));
+        return Result;
+    }
+
+    TSharedPtr<FJsonObject> AddBlueprintFunctionParameter(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, GraphName, ParameterName, TypeName, Direction;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("graph_name"), GraphName) ||
+            !Payload->TryGetStringField(TEXT("parameter_name"), ParameterName) ||
+            !Payload->TryGetStringField(TEXT("type"), TypeName) ||
+            !Payload->TryGetStringField(TEXT("direction"), Direction))
+            return MakeError(TEXT("object_path, graph_name, parameter_name, type, and direction are required."));
+        if (!ObjectPath.StartsWith(TEXT("/Game/")) || ParameterName.IsEmpty() || ParameterName.Len() > 64 ||
+            ParameterName.Contains(TEXT(" ")) || (Direction != TEXT("input") && Direction != TEXT("output")))
+            return MakeError(TEXT("Use a valid project Blueprint, simple parameter name, and direction input or output."));
+        FEdGraphPinType PinType;
+        if (!ParseBlueprintPinType(TypeName, PinType))
+            return MakeError(TEXT("Unsupported parameter type. Supported: bool, int, int64, float, double, string, name, text, vector, rotator, transform."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        UEdGraph* Graph = Blueprint ? FindBlueprintGraph(Blueprint, GraphName) : nullptr;
+        if (!Blueprint || !Graph || !Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
+            return MakeError(TEXT("The project Blueprint or function graph could not be found."));
+        bool bIsFunctionGraph = false;
+        for (UEdGraph* Candidate : Blueprint->FunctionGraphs) if (Candidate == Graph) { bIsFunctionGraph = true; break; }
+        if (!bIsFunctionGraph)
+            return MakeError(TEXT("Parameters can only be added to a user-authored function graph."));
+        UK2Node_FunctionEntry* Entry = nullptr;
+        UK2Node_FunctionResult* ResultNode = nullptr;
+        for (UEdGraphNode* Node : Graph->Nodes)
+        {
+            if (!Entry) Entry = Cast<UK2Node_FunctionEntry>(Node);
+            if (!ResultNode) ResultNode = Cast<UK2Node_FunctionResult>(Node);
+        }
+        if (!Entry)
+            return MakeError(TEXT("The function entry node is missing; recreate the function graph before adding parameters."));
+        UEdGraphNode* TargetNode = Direction == TEXT("input") ? static_cast<UEdGraphNode*>(Entry) : static_cast<UEdGraphNode*>(ResultNode);
+        if (!TargetNode)
+        {
+            ResultNode = NewObject<UK2Node_FunctionResult>(Graph);
+            ResultNode->NodePosX = 400; ResultNode->NodePosY = 0;
+            Graph->AddNode(ResultNode, true, false);
+            ResultNode->CreateNewGuid(); ResultNode->PostPlacedNewNode(); ResultNode->AllocateDefaultPins();
+            TargetNode = ResultNode;
+        }
+        const FName PinName(*ParameterName);
+        if (TargetNode->FindPin(PinName))
+            return MakeError(TEXT("A parameter with that name already exists in the selected function direction."));
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintFunctionParameter", "TheOtherSideAI: Add Function Parameter"));
+        Blueprint->Modify(); Graph->Modify(); TargetNode->Modify();
+        const EEdGraphPinDirection PinDirection = Direction == TEXT("input") ? EGPD_Output : EGPD_Input;
+        TargetNode->CreateUserDefinedPin(PinName, PinType, PinDirection);
+        if (!CompileAndSaveBlueprint(Blueprint))
+            return MakeError(TEXT("Function parameter was added, but Blueprint compilation or saving failed."));
+        TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+        Json->SetBoolField(TEXT("ok"), true);
+        Json->SetStringField(TEXT("function"), Graph->GetName());
+        Json->SetStringField(TEXT("parameter_name"), ParameterName);
+        Json->SetStringField(TEXT("type"), TypeName.ToLower());
+        Json->SetStringField(TEXT("direction"), Direction);
+        Json->SetStringField(TEXT("message"), TEXT("Function parameter added, Blueprint compiled, and asset saved."));
+        return Json;
+    }
+
+    TSharedPtr<FJsonObject> AddBlueprintComponent(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, ComponentClassPath, VariableName, ParentComponentName;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("component_class_path"), ComponentClassPath) ||
+            !Payload->TryGetStringField(TEXT("variable_name"), VariableName))
+            return MakeError(TEXT("object_path, component_class_path, and variable_name are required."));
+        Payload->TryGetStringField(TEXT("parent_component_name"), ParentComponentName);
+        if (!ObjectPath.StartsWith(TEXT("/Game/")) || VariableName.IsEmpty() || VariableName.Len() > 64 ||
+            VariableName.Contains(TEXT(" ")) || VariableName.Contains(TEXT("/")))
+            return MakeError(TEXT("Use a project Blueprint and a simple component variable name."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        UClass* ComponentClass = LoadObject<UClass>(nullptr, *ComponentClassPath);
+        if (!Blueprint || !ComponentClass || !ComponentClass->IsChildOf(UActorComponent::StaticClass()) ||
+            ComponentClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+            return MakeError(TEXT("The Blueprint or concrete ActorComponent class could not be loaded."));
+        if (!Blueprint->SimpleConstructionScript)
+            return MakeError(TEXT("This Blueprint does not support a Simple Construction Script."));
+        USimpleConstructionScript* SCS = Blueprint->SimpleConstructionScript;
+        for (USCS_Node* Existing : SCS->GetAllNodes())
+            if (Existing && Existing->GetVariableName() == FName(*VariableName))
+                return MakeError(TEXT("A component with that variable name already exists."));
+        USCS_Node* ParentNode = nullptr;
+        if (!ParentComponentName.IsEmpty())
+        {
+            for (USCS_Node* Existing : SCS->GetAllNodes())
+                if (Existing && Existing->GetVariableName() == FName(*ParentComponentName)) { ParentNode = Existing; break; }
+            if (!ParentNode)
+                return MakeError(TEXT("The requested parent component was not found in this Blueprint."));
+        }
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintComponent", "TheOtherSideAI: Add Blueprint Component"));
+        Blueprint->Modify(); SCS->Modify();
+        USCS_Node* NewComponent = SCS->CreateNode(ComponentClass, FName(*VariableName));
+        if (!NewComponent)
+            return MakeError(TEXT("Unreal could not create the requested component template."));
+        if (ParentNode) ParentNode->AddChildNode(NewComponent); else SCS->AddNode(NewComponent);
+        if (!CompileAndSaveBlueprint(Blueprint))
+            return MakeError(TEXT("Component was added, but Blueprint compilation or saving failed."));
+        TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+        Json->SetBoolField(TEXT("ok"), true);
+        Json->SetStringField(TEXT("component_name"), VariableName);
+        Json->SetStringField(TEXT("component_class"), ComponentClass->GetPathName());
+        Json->SetStringField(TEXT("parent_component"), ParentComponentName);
+        Json->SetStringField(TEXT("message"), TEXT("Blueprint component added to the construction script, compiled, and saved."));
+        return Json;
+    }
+
     TSharedPtr<FJsonObject> SaveCurrentLevel()
     {
         if (!GEditor || !GEditor->GetEditorWorldContext().World())
@@ -888,10 +1077,13 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_call_function_node")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("connect_blueprint_pins")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_event_node")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_variable_node")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_function_parameter")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_component")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins") || Command == TEXT("add_blueprint_event_node"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins") || Command == TEXT("add_blueprint_event_node") || Command == TEXT("add_blueprint_variable_node") || Command == TEXT("add_blueprint_function_parameter") || Command == TEXT("add_blueprint_component"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -910,7 +1102,10 @@ namespace
                                 else if (Command == TEXT("create_blueprint_function")) CommandResult = CreateBlueprintFunction(Payload);
                                 else if (Command == TEXT("add_blueprint_call_function_node")) CommandResult = AddBlueprintCallFunctionNode(Payload);
                                 else if (Command == TEXT("connect_blueprint_pins")) CommandResult = ConnectBlueprintPins(Payload);
-                                else CommandResult = AddBlueprintEventNode(Payload);
+                                else if (Command == TEXT("add_blueprint_event_node")) CommandResult = AddBlueprintEventNode(Payload);
+                                else if (Command == TEXT("add_blueprint_variable_node")) CommandResult = AddBlueprintVariableNode(Payload);
+                                else if (Command == TEXT("add_blueprint_function_parameter")) CommandResult = AddBlueprintFunctionParameter(Payload);
+                                else CommandResult = AddBlueprintComponent(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
