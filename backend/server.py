@@ -107,6 +107,34 @@ FUNCTION_DECLARATIONS = [
         ),
     ),
     types.FunctionDeclaration(
+        name="spawn_unreal_actor",
+        description="Spawn a non-abstract Unreal Actor class into the current editor level. Supply an exact class_path, optionally /Script/Engine.StaticMeshActor or an existing Blueprint generated class path, and optional location/rotation/scale objects with x,y,z numeric fields. Approval mode returns a preview only; autonomous mode performs the reversible editor transaction. The level must be saved in Unreal to persist the actor.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "class_path": types.Schema(type=types.Type.STRING),
+                "location": types.Schema(type=types.Type.OBJECT, properties={"x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER), "z": types.Schema(type=types.Type.NUMBER)}),
+                "rotation": types.Schema(type=types.Type.OBJECT, properties={"x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER), "z": types.Schema(type=types.Type.NUMBER)}),
+                "scale": types.Schema(type=types.Type.OBJECT, properties={"x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER), "z": types.Schema(type=types.Type.NUMBER)}),
+            },
+            required=["class_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="set_unreal_actor_transform",
+        description="Update location, rotation, and/or scale of an exact actor in the current editor level. Use object_path returned by get_unreal_level_actors. Rotation x,y,z is in degrees. Approval mode returns a preview only; autonomous mode performs a reversible editor transaction. Save the level in Unreal to persist it.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "object_path": types.Schema(type=types.Type.STRING),
+                "location": types.Schema(type=types.Type.OBJECT, properties={"x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER), "z": types.Schema(type=types.Type.NUMBER)}),
+                "rotation": types.Schema(type=types.Type.OBJECT, properties={"x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER), "z": types.Schema(type=types.Type.NUMBER)}),
+                "scale": types.Schema(type=types.Type.OBJECT, properties={"x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER), "z": types.Schema(type=types.Type.NUMBER)}),
+            },
+            required=["object_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
         name="write_project_file",
         description="Create or update one allowlisted UTF-8 source/config/documentation file inside the configured Unreal project. In approval mode this returns a preview only. In autonomous mode it writes atomically and backs up an existing file. For an existing file, read it first and supply the exact current SHA-256; never guess hashes. Binary Unreal assets, credentials, generated folders, and deletion are prohibited.",
         parameters=types.Schema(
@@ -674,6 +702,13 @@ def chat(request: ChatRequest):
                             result["mode"] = "approval"
                         else:
                             result = apply_project_file_change(**args)
+                            result["mode"] = "autonomous"
+                    elif call.name in {"spawn_unreal_actor", "set_unreal_actor_transform"}:
+                        command = "spawn_actor" if call.name == "spawn_unreal_actor" else "set_actor_transform"
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": command, "arguments": args, "message": "Preview only. No Unreal Editor changes were made. Switch to Autonomous mode to execute this reversible editor operation."}
+                        else:
+                            result = send_bridge_command(project_root(), command, args)
                             result["mode"] = "autonomous"
                     else:
                         result = {"error": "Unknown tool"}
