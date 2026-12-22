@@ -8,12 +8,12 @@ Desktop development branch for the AI assistant.
 - Local FastAPI backend with Gemini function calling and SQLite chat history.
 - Authenticated localhost Unreal Editor bridge, with project info, Asset Registry listing, asset metadata inspection, and level actor inspection.
 - Gemini can create/update allowlisted UTF-8 source/config files in autonomous mode. Existing files require a fresh SHA-256; writes are atomic and backed up. Approval mode previews edits without writing.
-- Gemini can spawn Actor classes and update transforms of actors in the current editor level. Approval mode previews these operations; autonomous mode executes them as Unreal editor transactions. The level must be saved in Unreal to persist changes.
+- Gemini can inspect Blueprint parent/generated classes, declared variables, graph/node/pin structure, defaults, and link counts. It can also spawn Actor classes and update transforms of actors in the current editor level. Approval mode previews these operations; autonomous mode executes them as Unreal editor transactions. The level must be saved in Unreal to persist changes.
 - Windows installer workflow packages the Python backend and bundled plugin resources and runs backend syntax/safety tests.
 
 ## Current engineering boundary
 
-This is not yet the full autonomous Unreal developer originally envisioned. The current custom plugin does not yet implement Blueprint graph/node/pin editing, Blueprint variable/function authoring, general asset creation/import, animation or Sequencer authoring, actor/component deletion, or end-to-end Unreal build/test/log/repair orchestration. The Windows CI job packages the plugin source but does not compile it against Unreal Engine 5.8.4. These capabilities must not be described as complete until implemented and validated in the target editor.
+This is not yet the full autonomous Unreal developer originally envisioned. The current custom plugin can inspect Blueprint graphs but does not yet implement Blueprint graph/node/pin editing, Blueprint variable/function authoring, general asset creation/import, animation or Sequencer authoring, actor/component deletion, or end-to-end Unreal build/test/log/repair orchestration. The Windows CI job packages the plugin source but does not compile it against Unreal Engine 5.8.4. These capabilities must not be described as complete until implemented and validated in the target editor.
 
 The optional Unreal MCP stdio client can discover and call tools exposed by a separately configured MCP server. It is not automatically connected to the custom bridge, and Gemini chat does not yet dynamically expose those MCP tools.
 
