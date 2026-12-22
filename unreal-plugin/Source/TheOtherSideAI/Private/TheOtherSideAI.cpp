@@ -26,6 +26,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "GameFramework/Actor.h"
 #include "ScopedTransaction.h"
+#include "FileHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
@@ -196,6 +197,20 @@ namespace
     }
 
 
+
+    TSharedPtr<FJsonObject> SaveCurrentLevel()
+    {
+        if (!GEditor || !GEditor->GetEditorWorldContext().World())
+            return MakeError(TEXT("No active Unreal Editor level is available."));
+        const bool bSaved = FEditorFileUtils::SaveCurrentLevel();
+        if (!bSaved)
+            return MakeError(TEXT("Unreal Editor did not complete saving the current level. Check the editor save prompt or output log."));
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("level"), GEditor->GetEditorWorldContext().World()->GetMapName());
+        Result->SetStringField(TEXT("message"), TEXT("Current editor level saved successfully."));
+        return Result;
+    }
 
     TSharedPtr<FJsonObject> InspectBlueprint(const TSharedPtr<FJsonObject>& Payload)
     {
@@ -466,7 +481,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("0.5.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("0.6.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
@@ -476,10 +491,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("spawn_actor")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("set_actor_transform")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_blueprint")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("save_current_level")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -491,7 +507,8 @@ namespace
                                 else if (Command == TEXT("inspect_asset")) CommandResult = InspectAsset(Payload);
                                 else if (Command == TEXT("spawn_actor")) CommandResult = SpawnActor(Payload);
                                 else if (Command == TEXT("set_actor_transform")) CommandResult = SetActorTransform(Payload);
-                                else CommandResult = InspectBlueprint(Payload);
+                                else if (Command == TEXT("inspect_blueprint")) CommandResult = InspectBlueprint(Payload);
+                                else CommandResult = SaveCurrentLevel();
                                 Completed->Trigger();
                             });
                             Completed->Wait();
