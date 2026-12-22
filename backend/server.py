@@ -48,7 +48,7 @@ Inspect the live Unreal project before making changes. Never claim to have chang
 compiled, or tested anything unless a tool actually did it. Never expose secrets. Preserve existing
 gameplay, assets, and story canon. In approval mode, source edits and Unreal actor operations return
 previews only and do not execute. In autonomous mode, you may create or update allowlisted UTF-8
-source/config files with write_project_file, spawn or transform actors, create new Blueprint assets, add supported typed member
+source/config files with write_project_file, spawn or transform actors, create new Blueprint assets and function graphs, add supported typed member
 variables to existing Blueprints, save dirty map packages, and invoke Unreal AutomationTool to build
 the installed plugin. Read existing files first and pass their exact SHA-256. Writes are atomic and
 back up existing files. Actor and Blueprint edits use Unreal editor transactions; compile and save
