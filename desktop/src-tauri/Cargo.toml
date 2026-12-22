@@ -1,6 +1,6 @@
 [package]
 name = "the-other-side-ai-developer"
-version = "0.7.0"
+version = "0.8.0"
 description = "THE OTHER SIDE AI DEVELOPER desktop application"
 authors = ["Kodecx Enterprises"]
 edition = "2021"
