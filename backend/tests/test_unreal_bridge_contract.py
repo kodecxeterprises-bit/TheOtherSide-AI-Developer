@@ -71,6 +71,23 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn("FKismetEditorUtilities::CompileBlueprint", self.plugin)
         self.assertIn("UEditorLoadingAndSavingUtils::SavePackages", self.plugin)
 
+    def test_blueprint_variable_getter_and_setter_nodes_are_supported(self):
+        self.assertIn("UK2Node_VariableGet", self.plugin)
+        self.assertIn("UK2Node_VariableSet", self.plugin)
+        self.assertIn("SetSelfMember", self.plugin)
+        self.assertIn("add_blueprint_variable_node", self.backend)
+
+    def test_blueprint_function_parameters_are_supported(self):
+        self.assertIn("UK2Node_FunctionEntry", self.plugin)
+        self.assertIn("UK2Node_FunctionResult", self.plugin)
+        self.assertIn("CreateUserDefinedPin", self.plugin)
+        self.assertIn("add_blueprint_function_parameter", self.backend)
+
+    def test_blueprint_component_authoring_uses_scs(self):
+        self.assertIn("USimpleConstructionScript", self.plugin)
+        self.assertIn("CreateNode(ComponentClass", self.plugin)
+        self.assertIn("add_blueprint_component", self.backend)
+
     def test_level_save_uses_supported_unreal_editor_api(self):
         self.assertIn("UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, false)", self.plugin)
 
