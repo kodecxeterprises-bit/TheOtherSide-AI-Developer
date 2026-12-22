@@ -48,7 +48,9 @@ def send_bridge_command(
 
     request = {"token": token, "command": command}
     if arguments:
-        request.update(arguments)
+        for key, value in arguments.items():
+            if key not in {"token", "command"}:
+                request[key] = value
 
     with socket.create_connection((BRIDGE_HOST, BRIDGE_PORT), timeout=timeout) as connection:
         connection.settimeout(timeout)
