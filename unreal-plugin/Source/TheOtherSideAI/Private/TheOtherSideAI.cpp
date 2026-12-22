@@ -220,7 +220,7 @@ namespace
             return MakeError(TEXT("The requested Blueprint package path is invalid."));
         if (FPackageName::DoesPackageExist(PackageName))
             return MakeError(TEXT("A package already exists at the requested Blueprint path."));
-        const FString FolderOnDisk = FPackageName::LongPackageNameToFilename(FolderPath, FPaths::ProjectContentDir());
+        const FString FolderOnDisk = FPaths::Combine(FPaths::ProjectContentDir(), FolderPath.Mid(6));
         if (!IFileManager::Get().MakeDirectory(*FolderOnDisk, true))
             return MakeError(TEXT("Unreal could not create the requested Content folder."));
         UClass* ParentClass = LoadObject<UClass>(nullptr, *ParentClassPath);
