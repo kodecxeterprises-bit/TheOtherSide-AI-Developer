@@ -28,7 +28,7 @@ DATABASE_PATH = CONFIG_DIR / "chat_history.db"
 from google import genai
 from google.genai import types
 from agent.tools import list_project_files, read_project_file, project_root
-from unreal_bridge import configure_bridge, check_bridge
+from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.2.0")
@@ -66,6 +66,22 @@ FUNCTION_DECLARATIONS = [
             type=types.Type.OBJECT,
             properties={"relative_path": types.Schema(type=types.Type.STRING, description="Project-relative file path.")},
             required=["relative_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="get_unreal_project_info",
+        description="Inspect the live Unreal Editor session and return the project name, project file, engine version, current map, and actor count. Use this for questions about the currently open editor project or level.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={}),
+    ),
+    types.FunctionDeclaration(
+        name="list_unreal_assets",
+        description="List assets currently indexed by Unreal's Asset Registry under /Game or /Engine. Use this to discover real asset names, classes, package paths, and folders. Results are capped at 100.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "path": types.Schema(type=types.Type.STRING, description="Asset folder path, such as /Game or /Game/Blueprints. Must begin with /Game or /Engine."),
+                "limit": types.Schema(type=types.Type.INTEGER, description="Maximum number of assets to return, from 1 to 100."),
+            },
         ),
     ),
 ]
@@ -599,6 +615,10 @@ def chat(request: ChatRequest):
                         result = list_project_files(**args)
                     elif call.name == "read_project_file":
                         result = read_project_file(**args)
+                    elif call.name == "get_unreal_project_info":
+                        result = send_bridge_command(project_root(), "get_project_info")
+                    elif call.name == "list_unreal_assets":
+                        result = send_bridge_command(project_root(), "list_assets", args)
                     else:
                         result = {"error": "Unknown tool"}
                 except Exception as exc:
