@@ -18,6 +18,10 @@
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Engine/Blueprint.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
 #include "GameFramework/Actor.h"
 #include "ScopedTransaction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -171,6 +175,89 @@ namespace
         return MakeError(TEXT("Asset was not found in the Asset Registry."));
     }
 
+
+
+    TSharedPtr<FJsonObject> InspectBlueprint(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) || ObjectPath.IsEmpty())
+            return MakeError(TEXT("object_path is required. Use an exact Blueprint object_path from list_unreal_assets."));
+        if (!ObjectPath.StartsWith(TEXT("/Game/")))
+            return MakeError(TEXT("Only project Blueprints under /Game can be inspected."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        if (!Blueprint)
+            return MakeError(TEXT("The requested asset could not be loaded as a UBlueprint."));
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("name"), Blueprint->GetName());
+        Result->SetStringField(TEXT("object_path"), Blueprint->GetPathName());
+        Result->SetStringField(TEXT("parent_class"), Blueprint->ParentClass ? Blueprint->ParentClass->GetPathName() : FString());
+        Result->SetStringField(TEXT("generated_class"), Blueprint->GeneratedClass ? Blueprint->GeneratedClass->GetPathName() : FString());
+
+        TArray<TSharedPtr<FJsonValue>> Variables;
+        for (const FBPVariableDescription& Variable : Blueprint->NewVariables)
+        {
+            TSharedPtr<FJsonObject> Item = MakeShared<FJsonObject>();
+            Item->SetStringField(TEXT("name"), Variable.VarName.ToString());
+            Item->SetStringField(TEXT("category"), Variable.VarType.PinCategory.ToString());
+            Item->SetStringField(TEXT("subcategory"), Variable.VarType.PinSubCategory.ToString());
+            Item->SetStringField(TEXT("default_value"), Variable.DefaultValue);
+            Item->SetBoolField(TEXT("is_public"), Variable.PropertyFlags & CPF_BlueprintVisible);
+            Variables.Add(MakeShared<FJsonValueObject>(Item));
+            if (Variables.Num() >= 200) break;
+        }
+        Result->SetArrayField(TEXT("variables"), Variables);
+
+        TArray<UEdGraph*> Graphs;
+        Graphs.Append(Blueprint->UbergraphPages);
+        Graphs.Append(Blueprint->FunctionGraphs);
+        Graphs.Append(Blueprint->MacroGraphs);
+        Graphs.Append(Blueprint->DelegateSignatureGraphs);
+        TArray<TSharedPtr<FJsonValue>> GraphItems;
+        for (UEdGraph* Graph : Graphs)
+        {
+            if (!IsValid(Graph)) continue;
+            TSharedPtr<FJsonObject> GraphItem = MakeShared<FJsonObject>();
+            GraphItem->SetStringField(TEXT("name"), Graph->GetName());
+            GraphItem->SetStringField(TEXT("schema"), Graph->GetSchema() ? Graph->GetSchema()->GetClass()->GetName() : FString());
+            TArray<TSharedPtr<FJsonValue>> Nodes;
+            for (UEdGraphNode* Node : Graph->Nodes)
+            {
+                if (!IsValid(Node)) continue;
+                TSharedPtr<FJsonObject> NodeItem = MakeShared<FJsonObject>();
+                NodeItem->SetStringField(TEXT("name"), Node->GetName());
+                NodeItem->SetStringField(TEXT("class"), Node->GetClass()->GetPathName());
+                NodeItem->SetStringField(TEXT("title"), Node->GetNodeTitle(ENodeTitleType::ListView).ToString());
+                NodeItem->SetStringField(TEXT("guid"), Node->NodeGuid.ToString());
+                NodeItem->SetNumberField(TEXT("x"), Node->NodePosX);
+                NodeItem->SetNumberField(TEXT("y"), Node->NodePosY);
+                TArray<TSharedPtr<FJsonValue>> Pins;
+                for (UEdGraphPin* Pin : Node->Pins)
+                {
+                    if (!IsValid(Pin)) continue;
+                    TSharedPtr<FJsonObject> PinItem = MakeShared<FJsonObject>();
+                    PinItem->SetStringField(TEXT("name"), Pin->PinName.ToString());
+                    PinItem->SetStringField(TEXT("direction"), Pin->Direction == EGPD_Input ? TEXT("input") : TEXT("output"));
+                    PinItem->SetStringField(TEXT("category"), Pin->PinType.PinCategory.ToString());
+                    PinItem->SetStringField(TEXT("subcategory"), Pin->PinType.PinSubCategory.ToString());
+                    PinItem->SetStringField(TEXT("default_value"), Pin->DefaultValue);
+                    PinItem->SetNumberField(TEXT("links"), Pin->LinkedTo.Num());
+                    Pins.Add(MakeShared<FJsonValueObject>(PinItem));
+                    if (Pins.Num() >= 64) break;
+                }
+                NodeItem->SetArrayField(TEXT("pins"), Pins);
+                Nodes.Add(MakeShared<FJsonValueObject>(NodeItem));
+                if (Nodes.Num() >= 150) break;
+            }
+            GraphItem->SetNumberField(TEXT("node_count_returned"), Nodes.Num());
+            GraphItem->SetArrayField(TEXT("nodes"), Nodes);
+            GraphItems.Add(MakeShared<FJsonValueObject>(GraphItem));
+            if (GraphItems.Num() >= 32) break;
+        }
+        Result->SetArrayField(TEXT("graphs"), GraphItems);
+        Result->SetStringField(TEXT("message"), TEXT("Blueprint graph structure inspected. This operation did not modify the asset."));
+        return Result;
+    }
 
     bool ReadVectorField(const TSharedPtr<FJsonObject>& Payload, const TCHAR* Field, FVector& OutVector, const FVector& DefaultValue)
     {
@@ -365,10 +452,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_asset")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("spawn_actor")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("set_actor_transform")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_blueprint")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -379,7 +467,8 @@ namespace
                                 else if (Command == TEXT("get_level_actors")) CommandResult = GetLevelActors(Payload);
                                 else if (Command == TEXT("inspect_asset")) CommandResult = InspectAsset(Payload);
                                 else if (Command == TEXT("spawn_actor")) CommandResult = SpawnActor(Payload);
-                                else CommandResult = SetActorTransform(Payload);
+                                else if (Command == TEXT("set_actor_transform")) CommandResult = SetActorTransform(Payload);
+                                else CommandResult = InspectBlueprint(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
