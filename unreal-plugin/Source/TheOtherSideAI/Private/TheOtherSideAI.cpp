@@ -306,14 +306,26 @@ namespace
         UEdGraph* Graph = FindBlueprintGraph(Blueprint, GraphName);
         if (!Graph || !Graph->GetSchema() || !Graph->GetSchema()->IsA<UEdGraphSchema_K2>())
             return MakeError(TEXT("The requested K2 graph was not found."));
-        if (Graph->GetSchema()->GetClass() != UEdGraphSchema_K2::StaticClass())
-            return MakeError(TEXT("Event nodes can only be added to standard K2 Blueprint graphs."));
+        bool bIsEventGraph = false;
+        for (const auto& EventGraphReference : Blueprint->UbergraphPages)
+        {
+            UEdGraph* EventGraph = EventGraphReference;
+            if (EventGraph == Graph) { bIsEventGraph = true; break; }
+        }
+        if (!bIsEventGraph)
+            return MakeError(TEXT("Event nodes can only be added to the Blueprint Event Graph."));
         UClass* OwnerClass = nullptr;
         if (!OwnerClassPath.IsEmpty())
         {
             OwnerClass = LoadObject<UClass>(nullptr, *OwnerClassPath);
             if (!OwnerClass || !OwnerClass->FindFunctionByName(FName(*EventName)))
                 return MakeError(TEXT("The requested event function does not exist on the supplied owner class."));
+        }
+        for (UEdGraphNode* ExistingNode : Graph->Nodes)
+        {
+            if (UK2Node_Event* ExistingEvent = Cast<UK2Node_Event>(ExistingNode))
+                if (ExistingEvent->GetFunctionName() == FName(*EventName))
+                    return MakeError(TEXT("An event with that name already exists in this graph."));
         }
         const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintEventNode", "TheOtherSideAI: Add Blueprint Event Node"));
         Blueprint->Modify();
