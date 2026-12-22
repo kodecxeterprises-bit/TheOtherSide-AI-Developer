@@ -18,7 +18,7 @@ class UnrealBridgeContractTests(unittest.TestCase):
     def test_registered_commands_have_plugin_dispatch(self):
         commands = (
             "get_project_info", "list_assets", "get_level_actors", "inspect_asset",
-            "spawn_actor", "set_actor_transform", "inspect_blueprint",
+            "spawn_actor", "set_actor_transform", "inspect_blueprint", "save_current_level",
         )
         for command in commands:
             with self.subTest(command=command):
@@ -31,6 +31,7 @@ class UnrealBridgeContractTests(unittest.TestCase):
             'send_bridge_command(project_root(), "get_level_actors", args)',
             'send_bridge_command(project_root(), "inspect_asset", args)',
             'send_bridge_command(project_root(), "inspect_blueprint", args)',
+            'send_bridge_command(project_root(), "save_current_level')
         )
         for route in routes:
             with self.subTest(route=route):
@@ -38,8 +39,8 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn('command = "spawn_actor" if call.name == "spawn_unreal_actor" else "set_actor_transform"', self.backend)
 
     def test_plugin_version_is_consistent(self):
-        self.assertIn('TEXT("0.5.0")', self.plugin)
-        self.assertIn('"VersionName": "0.5.0"', self.descriptor)
+        self.assertIn('TEXT("0.6.0")', self.plugin)
+        self.assertIn('"VersionName": "0.6.0"', self.descriptor)
 
     def test_actor_mutations_are_editor_transactions(self):
         self.assertIn('FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "SpawnActor"', self.plugin)
