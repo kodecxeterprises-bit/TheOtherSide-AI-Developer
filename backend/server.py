@@ -28,6 +28,7 @@ DATABASE_PATH = CONFIG_DIR / "chat_history.db"
 from google import genai
 from google.genai import types
 from agent.tools import list_project_files, read_project_file, project_root
+from agent.workspace import preview_project_file_change, apply_project_file_change
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
@@ -44,8 +45,12 @@ SYSTEM_INSTRUCTION = """You are THE OTHER SIDE AI DEVELOPER, an Unreal Engine 5.
 Be precise, practical, and honest. Inspect project files before making claims about them.
 The project inspection tools are read-only. Never claim to have changed, created, deleted, compiled,
 or tested anything unless a tool actually did it. Never expose secrets. Preserve existing gameplay,
-assets, and story canon. Explain proposed edits and obtain explicit approval before any future write
-operation. Prefer small reversible changes and solutions suitable for modest hardware.
+assets, and story canon. In approval mode, only prepare file-change previews and never write.
+In autonomous mode, you may create or update allowlisted text source/config files using the
+write_project_file tool; every existing file must first be read and its SHA-256 supplied.
+Writes are atomic and backed up. Never delete files, edit binary Unreal assets, touch credentials,
+or modify generated/cache folders. Ask before destructive, irreversible, or broad project changes.
+Prefer small reversible changes and solutions suitable for modest hardware.
 The game THE OTHER SIDE is a grounded story about friendship, survival, loyalty, betrayal, and
 consequences. Do not glorify gang activity.
 """
@@ -99,6 +104,19 @@ FUNCTION_DECLARATIONS = [
             type=types.Type.OBJECT,
             properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
             required=["object_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="write_project_file",
+        description="Create or update one allowlisted UTF-8 source/config/documentation file inside the configured Unreal project. In approval mode this returns a preview only. In autonomous mode it writes atomically and backs up an existing file. For an existing file, read it first and supply the exact current SHA-256; never guess hashes. Binary Unreal assets, credentials, generated folders, and deletion are prohibited.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "relative_path": types.Schema(type=types.Type.STRING, description="Project-relative file path."),
+                "content": types.Schema(type=types.Type.STRING, description="Complete UTF-8 replacement content."),
+                "expected_sha256": types.Schema(type=types.Type.STRING, description="Required for an existing file to prevent overwriting concurrent changes; omit only when creating a new file."),
+            },
+            required=["relative_path", "content"],
         ),
     )
 ]
@@ -183,6 +201,7 @@ def save_message(conversation_id: str, role: str, content: str) -> None:
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     session_id: str = Field(default="default", min_length=1, max_length=100)
+    mode: str = Field(default="approval", pattern="^(approval|autonomous)$")
 
 
 class SettingsRequest(BaseModel):
@@ -649,6 +668,13 @@ def chat(request: ChatRequest):
                         result = send_bridge_command(project_root(), "get_level_actors", args)
                     elif call.name == "inspect_unreal_asset":
                         result = send_bridge_command(project_root(), "inspect_asset", args)
+                    elif call.name == "write_project_file":
+                        if request.mode == "approval":
+                            result = preview_project_file_change(**args)
+                            result["mode"] = "approval"
+                        else:
+                            result = apply_project_file_change(**args)
+                            result["mode"] = "autonomous"
                     else:
                         result = {"error": "Unknown tool"}
                 except Exception as exc:
