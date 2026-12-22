@@ -75,7 +75,7 @@ FUNCTION_DECLARATIONS = [
     ),
     types.FunctionDeclaration(
         name="list_unreal_assets",
-        description="List assets currently indexed by Unreal's Asset Registry under /Game or /Engine. Use this to discover real asset names, classes, package paths, and folders. Results are capped at 100.",
+        description="List assets currently indexed by Unreal's Asset Registry under /Game or /Engine. Use this to discover real asset names, classes, package paths, folders, and exact object_path values for follow-up inspection. Results are capped at 100.",
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={
