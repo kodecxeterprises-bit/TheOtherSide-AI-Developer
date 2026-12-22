@@ -32,7 +32,7 @@ from agent.workspace import preview_project_file_change, apply_project_file_chan
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.4.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.5.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
@@ -107,6 +107,15 @@ FUNCTION_DECLARATIONS = [
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
+            required=["object_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="inspect_unreal_blueprint",
+        description="Inspect a Blueprint asset under /Game using its exact object_path from list_unreal_assets. Returns parent/generated class, declared variables, graphs, nodes, pins, default values, and pin link counts. Read-only; does not edit the Blueprint.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={"object_path": types.Schema(type=types.Type.STRING)},
             required=["object_path"],
         ),
     ),
@@ -707,6 +716,8 @@ def chat(request: ChatRequest):
                         else:
                             result = apply_project_file_change(**args)
                             result["mode"] = "autonomous"
+                    elif call.name == "inspect_unreal_blueprint":
+                        result = send_bridge_command(project_root(), "inspect_blueprint", args)
                     elif call.name in {"spawn_unreal_actor", "set_unreal_actor_transform"}:
                         command = "spawn_actor" if call.name == "spawn_unreal_actor" else "set_actor_transform"
                         if request.mode == "approval":
