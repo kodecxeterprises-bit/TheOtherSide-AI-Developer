@@ -215,7 +215,7 @@ namespace
             AssetNameString.IsEmpty() || AssetNameString.Len() > 64 ||
             AssetNameString.Contains(TEXT("/")) || AssetNameString.Contains(TEXT(".")) || AssetNameString.Contains(TEXT(" ")))
             return MakeError(TEXT("Use a valid /Game/ folder path and a simple asset name without spaces, dots, or slashes."));
-        const FString PackageName = FolderPath / AssetNameString;
+        const FString PackageName = FolderPath + TEXT("/") + AssetNameString;
         if (!FPackageName::IsValidLongPackageName(PackageName))
             return MakeError(TEXT("The requested Blueprint package path is invalid."));
         UClass* ParentClass = LoadObject<UClass>(nullptr, *ParentClassPath);
@@ -233,7 +233,7 @@ namespace
             ParentClass, Package, FName(*AssetNameString), BPTYPE_Normal, FName(TEXT("TheOtherSideAI")));
         if (!Blueprint)
             return MakeError(TEXT("Unreal failed to create the Blueprint asset."));
-        FAssetRegistryModule::AssetCreated(Blueprint);
+        FAssetRegistryModule::Get().AssetCreated(Blueprint);
         Blueprint->MarkPackageDirty();
         FKismetEditorUtilities::CompileBlueprint(Blueprint);
         TArray<UPackage*> PackagesToSave;
