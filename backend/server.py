@@ -33,7 +33,7 @@ from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="0.9.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
@@ -59,7 +59,7 @@ implementation plan, then execute in dependency order. After each mutation, insp
 affected asset where a tool exists; run the Unreal plugin build when plugin source changes. If a
 tool reports a failure, use the actual error output to make a targeted repair and retry within the
 tool-call budget. Verify final state before reporting completion.
-Do not claim Blueprint graph/node/pin wiring, general asset import, animation authoring, gameplay
+Do not claim general asset import, animation authoring, gameplay
 testing, or packaged game builds unless dedicated tools actually perform and verify them. Prefer
 small reversible changes and solutions suitable for modest hardware.
 The game THE OTHER SIDE is a grounded story about friendship, survival, loyalty, betrayal, and
@@ -115,6 +115,38 @@ FUNCTION_DECLARATIONS = [
             type=types.Type.OBJECT,
             properties={"object_path": types.Schema(type=types.Type.STRING, description="Exact object_path of an asset returned by list_unreal_assets.")},
             required=["object_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="add_blueprint_call_function_node",
+        description="Add a call-function node to an existing Blueprint graph using an exact function class path and function name. The target graph must be a K2 graph; supply x and y node coordinates. The node is compiled and the Blueprint asset saved. Inspect the graph and function first. Approval mode previews only; autonomous mode executes.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "object_path": types.Schema(type=types.Type.STRING),
+                "graph_name": types.Schema(type=types.Type.STRING),
+                "function_class_path": types.Schema(type=types.Type.STRING),
+                "function_name": types.Schema(type=types.Type.STRING),
+                "x": types.Schema(type=types.Type.NUMBER),
+                "y": types.Schema(type=types.Type.NUMBER),
+            },
+            required=["object_path", "graph_name", "function_class_path", "function_name"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="connect_blueprint_pins",
+        description="Connect two pins in the same Blueprint graph using exact node GUIDs and pin names returned by inspect_unreal_blueprint. Unreal's graph schema validates type and direction compatibility. The Blueprint is compiled and saved after a successful connection. Approval mode previews only; autonomous mode executes.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "object_path": types.Schema(type=types.Type.STRING),
+                "graph_name": types.Schema(type=types.Type.STRING),
+                "source_node_guid": types.Schema(type=types.Type.STRING),
+                "source_pin_name": types.Schema(type=types.Type.STRING),
+                "target_node_guid": types.Schema(type=types.Type.STRING),
+                "target_pin_name": types.Schema(type=types.Type.STRING),
+            },
+            required=["object_path", "graph_name", "source_node_guid", "source_pin_name", "target_node_guid", "target_pin_name"],
         ),
     ),
     types.FunctionDeclaration(
@@ -774,6 +806,13 @@ def chat(request: ChatRequest):
                             result["mode"] = "autonomous"
                     elif call.name == "inspect_unreal_blueprint":
                         result = send_bridge_command(project_root(), "inspect_blueprint", args)
+                    elif call.name in {"add_blueprint_call_function_node", "connect_blueprint_pins"}:
+                        command = call.name
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": command, "arguments": args, "message": "Preview only. No Blueprint nodes or pin connections were changed."}
+                        else:
+                            result = send_bridge_command(project_root(), command, args)
+                            result["mode"] = "autonomous"
                     elif call.name == "create_blueprint_function":
                         if request.mode == "approval":
                             result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "create_blueprint_function", "arguments": args, "message": "Preview only. No Blueprint function graph was created, compiled, or saved."}
