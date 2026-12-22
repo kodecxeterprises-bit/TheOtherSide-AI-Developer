@@ -64,4 +64,4 @@ def read_project_file(relative_path: str) -> dict:
         content = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError("Only UTF-8 text files can be inspected.") from exc
-    return {"path": relative_path, "content": content, "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+    return {"path": relative_path, "content": content, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
