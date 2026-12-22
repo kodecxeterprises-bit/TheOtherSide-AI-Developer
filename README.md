@@ -9,7 +9,7 @@ Desktop development branch for the AI assistant.
 - Authenticated localhost Unreal Editor bridge, with project info, Asset Registry listing, asset metadata inspection, and level actor inspection.
 - Gemini can create/update allowlisted UTF-8 source/config files in autonomous mode. Existing files require a fresh SHA-256; writes are atomic and backed up. Approval mode previews edits without writing.
 - Gemini can inspect Blueprint parent/generated classes, declared variables, graph/node/pin structure, defaults, and link counts. It can also spawn Actor classes and update transforms of actors in the current editor level. Approval mode previews these operations; autonomous mode executes them as Unreal editor transactions. The level must be saved in Unreal to persist changes.
-- Windows installer workflow packages the Python backend and bundled plugin resources and runs backend syntax/safety tests.
+- Gemini can invoke Unreal AutomationTool to compile/package the installed plugin for Win64 in autonomous mode; approval mode previews the build. The resulting package is kept under the project Saved folder and does not silently replace the installed plugin.\n- Windows installer workflow packages the Python backend and bundled plugin resources and runs backend syntax, safety, and bridge-contract tests.
 
 ## Current engineering boundary
 
