@@ -274,7 +274,9 @@ namespace
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
-                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("list_assets")));\n                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_level_actors")));\n                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_asset")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("list_assets")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_level_actors")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("inspect_asset")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
@@ -284,7 +286,10 @@ namespace
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
                             AsyncTask(ENamedThreads::GameThread, [Command, Payload, &CommandResult, Completed]()
                             {
-                                if (Command == TEXT("get_project_info")) CommandResult = GetProjectInfo();\n                                else if (Command == TEXT("list_assets")) CommandResult = ListAssets(Payload);\n                                else if (Command == TEXT("get_level_actors")) CommandResult = GetLevelActors(Payload);\n                                else CommandResult = InspectAsset(Payload);
+                                if (Command == TEXT("get_project_info")) CommandResult = GetProjectInfo();
+                                else if (Command == TEXT("list_assets")) CommandResult = ListAssets(Payload);
+                                else if (Command == TEXT("get_level_actors")) CommandResult = GetLevelActors(Payload);
+                                else CommandResult = InspectAsset(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
