@@ -31,7 +31,7 @@ class UnrealBridgeContractTests(unittest.TestCase):
             'send_bridge_command(project_root(), "get_level_actors", args)',
             'send_bridge_command(project_root(), "inspect_asset", args)',
             'send_bridge_command(project_root(), "inspect_blueprint", args)',
-            'send_bridge_command(project_root(), "save_current_level')
+            'send_bridge_command(project_root(), "save_current_level")'
         )
         for route in routes:
             with self.subTest(route=route):
