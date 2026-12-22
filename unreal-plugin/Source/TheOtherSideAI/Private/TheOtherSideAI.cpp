@@ -204,6 +204,51 @@ namespace
 
 
 
+
+    TSharedPtr<FJsonObject> CreateBlueprintFunction(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath, FunctionNameString;
+        if (!Payload.IsValid() ||
+            !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) ||
+            !Payload->TryGetStringField(TEXT("function_name"), FunctionNameString))
+            return MakeError(TEXT("object_path and function_name are required."));
+        if (!ObjectPath.StartsWith(TEXT("/Game/")) || FunctionNameString.IsEmpty() ||
+            FunctionNameString.Len() > 64 || FunctionNameString.Contains(TEXT(" ")) ||
+            FunctionNameString.Contains(TEXT("/")) || FunctionNameString.Contains(TEXT(".")))
+            return MakeError(TEXT("Use a project Blueprint path and a simple function name without spaces, dots, or slashes."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        if (!Blueprint)
+            return MakeError(TEXT("The requested asset could not be loaded as a UBlueprint."));
+        const FName FunctionName(*FunctionNameString);
+        for (UEdGraph* ExistingGraph : Blueprint->FunctionGraphs)
+            if (IsValid(ExistingGraph) && ExistingGraph->GetFName() == FunctionName)
+                return MakeError(TEXT("A function graph with that name already exists in the Blueprint."));
+
+        const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "CreateBlueprintFunction", "TheOtherSideAI: Create Blueprint Function"));
+        Blueprint->Modify();
+        UEdGraph* FunctionGraph = FBlueprintEditorUtils::CreateNewGraph(
+            Blueprint, FunctionName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+        if (!FunctionGraph)
+            return MakeError(TEXT("Unreal could not create the requested function graph."));
+        FBlueprintEditorUtils::AddFunctionGraph(Blueprint, FunctionGraph, true, static_cast<UClass*>(nullptr));
+        FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+        FKismetEditorUtilities::CompileBlueprint(Blueprint);
+        TArray<UPackage*> PackagesToSave;
+        PackagesToSave.Add(Blueprint->GetOutermost());
+        const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true);
+
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), bSaved && Blueprint->Status != BS_Error);
+        Result->SetStringField(TEXT("blueprint"), Blueprint->GetPathName());
+        Result->SetStringField(TEXT("function_name"), FunctionName.ToString());
+        Result->SetStringField(TEXT("compile_status"), Blueprint->Status == BS_Error ? TEXT("Error") : TEXT("Compiled"));
+        Result->SetBoolField(TEXT("saved"), bSaved);
+        Result->SetStringField(TEXT("message"), bSaved && Blueprint->Status != BS_Error
+            ? TEXT("Function graph created, Blueprint compiled, and asset saved.")
+            : TEXT("Function graph was created but compile or save did not complete successfully."));
+        return Result;
+    }
+
     TSharedPtr<FJsonObject> CreateBlueprintAsset(const TSharedPtr<FJsonObject>& Payload)
     {
         FString FolderPath, AssetNameString, ParentClassPath;
@@ -613,7 +658,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("0.8.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("0.9.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
@@ -626,10 +671,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("save_current_level")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_variable")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("create_blueprint_asset")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("create_blueprint_function")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -644,7 +690,8 @@ namespace
                                 else if (Command == TEXT("inspect_blueprint")) CommandResult = InspectBlueprint(Payload);
                                 else if (Command == TEXT("save_current_level")) CommandResult = SaveCurrentLevel();
                                 else if (Command == TEXT("add_blueprint_variable")) CommandResult = AddBlueprintVariable(Payload);
-                                else CommandResult = CreateBlueprintAsset(Payload);
+                                else if (Command == TEXT("create_blueprint_asset")) CommandResult = CreateBlueprintAsset(Payload);
+                                else CommandResult = CreateBlueprintFunction(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
