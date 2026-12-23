@@ -312,9 +312,10 @@ export default function App() {
     <main className="shell">
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark"><Sparkles size={20} /></div><div><strong>THE OTHER SIDE</strong><span>AI DEVELOPER</span></div></div>
-        <button className="nav-item active"><MessageSquare size={17} /> Workspace</button>
-        <button className="nav-item"><FolderOpen size={17} /> Project files</button>
-        <button className="nav-item"><Box size={17} /> Unreal Engine</button>
+        <button className={`nav-item ${activeNav === "workspace" ? "active" : ""}`} onClick={() => navigateTo("workspace", "workspace-chat")}><MessageSquare size={17} /> Workspace</button>
+        <button className={`nav-item ${activeNav === "project" ? "active" : ""}`} onClick={() => navigateTo("project", "project-setup")}><FolderOpen size={17} /> Project Setup</button>
+        <button className={`nav-item ${activeNav === "unreal" ? "active" : ""}`} onClick={() => navigateTo("unreal", "unreal-tools")}><Box size={17} /> Unreal Engine</button>
+        <button className={`nav-item ${activeNav === "characters" ? "active" : ""}`} onClick={() => navigateTo("characters", "character-studio")}><WandSparkles size={17} /> Character Studio</button>
         <div className="history-heading"><span>CHAT HISTORY</span><button onClick={() => void newConversation()} title="New chat" aria-label="New chat"><Plus size={16} /></button></div>
         <div className="conversation-list">
           {conversations.map((conversation) => <div className={`conversation-item ${activeConversation === conversation.id ? "selected" : ""}`} key={conversation.id}>
