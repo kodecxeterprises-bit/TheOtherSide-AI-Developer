@@ -756,7 +756,7 @@ namespace
             return MakeError(TEXT("The selected function node does not support user-defined pins."));
         FText PinError;
         if (!EditableTarget->CanCreateUserDefinedPin(PinType, PinDirection, PinError))
-            return MakeError(PinError.IsEmpty() ? FString(TEXT("Unreal rejected this function parameter type or direction.")) : PinError.ToString());
+            return MakeError(TEXT("Unreal rejected this function parameter type or direction."));
         if (!EditableTarget->CreateUserDefinedPin(PinName, PinType, PinDirection, false))
             return MakeError(TEXT("Unreal could not create the requested function parameter."));
         if (!CompileAndSaveBlueprint(Blueprint))
