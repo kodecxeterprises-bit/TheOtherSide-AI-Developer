@@ -13,6 +13,12 @@ const API = "http://127.0.0.1:8765";
 
 export default function App() {
   const [mode, setMode] = useState<"approval" | "autonomous">("approval");
+  const [activeNav, setActiveNav] = useState<"workspace" | "project" | "unreal" | "characters">("workspace");
+
+  function navigateTo(section: typeof activeNav, elementId: string) {
+    setActiveNav(section);
+    document.getElementById(elementId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   const [prompt, setPrompt] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [projectPath, setProjectPath] = useState("");
@@ -322,7 +328,7 @@ export default function App() {
       <section className="workspace">
         <header className="topbar"><div><span className="eyebrow">PROJECT WORKSPACE</span><h1>Development assistant</h1></div><div className="mode-switch"><ShieldCheck size={16} /><select value={mode} onChange={(event) => setMode(event.target.value as "approval" | "autonomous")}><option value="approval">Approval mode</option><option value="autonomous">Autonomous mode</option></select></div></header>
         <div className="notice"><ShieldCheck size={17} /><span><strong>{backendOnline ? "Python backend connected." : "Starting local Python backend."}</strong> {backendOnline ? "Your chats are saved locally in a SQLite database and restored when you reopen the app." : "The bundled service should start automatically. Keep the app open while it starts."}</span></div>
-        <section className="setup-panel">
+        <section className="setup-panel" id="project-setup">
           <div className="setup-title"><strong>Connect your AI workspace</strong><span>{status?.gemini_configured ? "Gemini configured" : "Gemini API key required"} · {status?.project_configured ? "Unreal project connected" : "Project folder required"}</span></div>
           <div className="setup-grid">
             <form onSubmit={saveApiKey} className="setup-form"><label htmlFor="gemini-key">Gemini API key</label><div className="setup-input-row"><input id="gemini-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={status?.gemini_configured ? "Key saved — enter to replace" : "Paste your Gemini API key"} /><button type="submit" disabled={!apiKey.trim()}>Save key</button></div></form>
@@ -331,7 +337,7 @@ export default function App() {
           {setupMessage && <p className="setup-message">{setupMessage}</p>}
           <p className="setup-footnote">Your API key and chat database stay in your Windows user configuration folder, not in the repository.</p>
         </section>
-        <section className="unreal-panel">
+        <section className="unreal-panel" id="unreal-tools">
           <div className="unreal-panel-copy">
             <div className="unreal-panel-title"><Box size={18} /><strong>Unreal Engine Editor</strong></div>
             <span className={`unreal-connection ${unrealStatus.connected ? "connected" : "disconnected"}`}>
@@ -361,7 +367,7 @@ export default function App() {
             </button>
           </div>
         </section>
-        <section className="character-studio">
+        <section className="character-studio" id="character-studio">
           <div className="character-studio-heading"><div className="character-studio-icon"><UserRound size={19} /></div><div><strong>Character Studio</strong><span>Free-first human creation · Blender processing · Unreal-ready export</span></div><button type="button" className="studio-refresh" onClick={() => void refreshCharacterStatus()}>Refresh tools</button></div>
           <div className="character-tools-grid">
             <div className={`character-tool ${characterStatus?.makehuman.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>MakeHuman</strong><small>{characterStatus?.makehuman.available ? "Detected · ready to launch" : "Not detected · optional install"}</small></div><button type="button" className="launch-editor-button secondary" onClick={() => void launchMakeHuman()} disabled={!backendOnline || !characterStatus?.makehuman.available || characterBusy}>Open MakeHuman</button></div>
@@ -374,7 +380,7 @@ export default function App() {
           </div>
           <div className="character-limitations"><strong>Pipeline boundaries</strong><span>Text-to-3D human generation, automatic skinning/rig creation, animation authoring and one-click Unreal skeletal-mesh import are not yet supported. This stage preserves an existing armature and exports a validated mesh; it does not pretend those later stages happened.</span></div>
         </section>
-        <section className="chat">
+        <section className="chat" id="workspace-chat">
           <div className="chat-heading"><div className="assistant-avatar"><Bot size={21} /></div><div><strong>AI development chat</strong><span>Gemini-powered · Unreal project inspection</span></div><span className="status-pill"><span className={backendOnline ? "dot" : "dot offline"} /> {backendOnline ? "Backend online" : "Backend offline"}</span></div>
           <div className="messages">{messages.length === 0 && <article className="message assistant"><div className="message-avatar"><Bot size={16} /></div><p>Welcome! Start a new conversation and I’ll help you develop THE OTHER SIDE. Your messages will be saved automatically.</p></article>}{messages.map((message, index) => <article className={`message ${message.role}`} key={message.created_at || index}><div className="message-avatar">{message.role === "assistant" ? <Bot size={16} /> : "You"}</div><div className="message-content"><p>{message.text}</p>{message.role === "assistant" && <button className="copy-message-button" type="button" onClick={() => void copyAssistantMessage(message.text, index)} aria-label={copiedMessage === index ? "Response copied" : "Copy response"} title={copiedMessage === index ? "Copied!" : "Copy response"}>{copiedMessage === index ? <Check size={14} /> : <Copy size={14} />}<span>{copiedMessage === index ? "Copied" : "Copy"}</span></button>}</div></article>)}{busy && <article className="message assistant"><div className="message-avatar"><Bot size={16} /></div><p>Thinking…</p></article>}</div>
           <form className="composer" onSubmit={sendMessage}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={backendOnline ? "Ask about your Unreal project…" : "Waiting for local backend…"} rows={2} disabled={!backendOnline || busy} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button type="submit" aria-label="Send message" disabled={!prompt.trim() || !backendOnline || busy}>{busy ? "…" : <Send size={18} />}</button></form>
