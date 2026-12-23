@@ -70,11 +70,13 @@ def pipeline_status() -> dict[str, Any]:
         "capabilities": [
             "Detect local Blender installation",
             "Validate and normalize externally generated or MakeHuman character meshes",
-            "Export FBX or glTF for Unreal Engine import",
+            "Preserve and detect existing skeletal armatures during mesh processing",
+            "Export FBX or glTF files ready for the Unreal import workflow",
         ],
         "limitations": [
             "This free-first stage does not invent a realistic human mesh from text.",
-            "Automatic skeletal rigging and animation authoring are not included in this stage.",
+            "Automatic skeletal rig creation, skin-weight generation, and animation authoring are not included; existing armatures are preserved.",
+            "The current Unreal bridge does not expose a verified skeletal-mesh import operation; export must be imported through Unreal Editor.",
             "MakeHuman is an optional external free tool and must be installed separately.",
         ],
     }
@@ -118,15 +120,20 @@ try:
     elif ext == '.stl': bpy.ops.wm.stl_import(filepath=source)
     elif ext == '.ply': bpy.ops.wm.ply_import(filepath=source)
     meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    armatures = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
     if not meshes: raise RuntimeError('No mesh objects were imported from the source file.')
     for obj in meshes:
+        bpy.ops.object.select_all(action='DESELECT')
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
         bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-        result['objects'].append({"name": obj.name, "vertices": len(obj.data.vertices), "polygons": len(obj.data.polygons)})
+        result['objects'].append({"name": obj.name, "vertices": len(obj.data.vertices), "polygons": len(obj.data.polygons), "materials": len(obj.data.materials)})
     bpy.ops.object.select_all(action='DESELECT')
-    for obj in meshes: obj.select_set(True)
+    for obj in meshes + armatures: obj.select_set(True)
     bpy.context.view_layer.objects.active = meshes[0]
+    result['armatures'] = [obj.name for obj in armatures]
+    result['rigged'] = bool(armatures)
+    if not armatures: result['warnings'].append('No armature was found. The mesh is not confirmed rigged; add a humanoid rig and skin weights before animation.')
     if output.lower().endswith('.fbx'):
         bpy.ops.export_scene.fbx(filepath=output, use_selection=True, object_types={'MESH','ARMATURE'}, add_leaf_bones=False, bake_anim=False)
     else:
@@ -160,5 +167,6 @@ if not result.get('ok'): raise RuntimeError(result.get('error', 'Blender export 
     return {
         "ok": True, "source": str(source), "output": str(output),
         "output_bytes": output.stat().st_size, "report": report,
-        "message": "Mesh normalized and exported. This does not imply skeletal rigging or Unreal import; those are separate verified stages.",
+        "rigged": bool(report.get("rigged")),
+        "message": "Mesh normalized and exported. Existing armatures are preserved when present; no new rig is generated and Unreal import is not performed.",
     }
