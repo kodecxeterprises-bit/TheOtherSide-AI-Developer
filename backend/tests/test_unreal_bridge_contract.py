@@ -107,5 +107,19 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn("32-round tool-call safety limit", self.backend)
 
 
+
+    def test_blueprint_compile_diagnostics_are_exposed(self):
+        self.assertIn("CompileBlueprintWithDiagnostics", self.plugin)
+        self.assertIn("CompilerResults.NumErrors", self.plugin)
+        self.assertIn("CompilerResults.NumWarnings", self.plugin)
+        self.assertIn('TEXT("compile_blueprint")', self.plugin)
+        self.assertIn('send_bridge_command(project_root(), "compile_blueprint", args)', self.backend)
+
+    def test_log_diagnostics_are_bounded_and_redacted(self):
+        self.assertIn('root / "Saved" / "Logs"', self.backend)
+        self.assertIn('name="read_unreal_log"', self.backend)
+        self.assertIn("[REDACTED]", self.backend)
+        self.assertIn("max_lines", self.backend)
+
 if __name__ == "__main__":
     unittest.main()
