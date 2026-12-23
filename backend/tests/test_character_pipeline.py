@@ -1,6 +1,6 @@
 import unittest
 
-from character_pipeline import pipeline_status
+from backend.character_pipeline import pipeline_status
 
 
 class CharacterPipelineTests(unittest.TestCase):
