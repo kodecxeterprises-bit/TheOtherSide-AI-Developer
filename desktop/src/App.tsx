@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Bot, Box, Check, CheckCircle2, CircleHelp, Code2, Copy, FolderOpen, MessageSquare, Play, Plus, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Bot, Box, Check, CheckCircle2, CircleHelp, Code2, Copy, FolderOpen, MessageSquare, Play, Plus, Send, ShieldCheck, Sparkles, Trash2, UserRound, WandSparkles } from "lucide-react";
 import "./App.css";
 
 type Message = { role: "assistant" | "user"; text: string; created_at?: string };
 type Conversation = { id: string; title: string; updated_at: string };
 type BackendStatus = { ok: boolean; gemini_configured: boolean; project_configured: boolean; project_path: string | null; database?: string };
+type CharacterPipelineStatus = { ok: boolean; blender: { available: boolean; path: string | null }; makehuman: { available: boolean; path: string | null }; supported_inputs: string[]; supported_outputs: string[]; capabilities: string[]; limitations: string[] };
+type CharacterResult = { ok: boolean; output: string; output_bytes: number; rigged: boolean; report?: { objects?: Array<{ name: string; vertices: number; polygons: number; materials: number }>; armatures?: string[]; warnings?: string[] }; message: string };
 type UnrealStatus = { connected: boolean; editor_connected?: boolean; integration_connected?: boolean; integration_configured?: boolean; integration_message?: string; integration_plugin?: string | null; integration_version?: string | null; integration_capabilities?: string[]; pid: number | null; editor_path: string | null; project_path: string | null; message: string };
 const API = "http://127.0.0.1:8765";
 
@@ -26,6 +28,12 @@ export default function App() {
   const [mcpMessage, setMcpMessage] = useState("Unreal MCP tools have not been discovered yet.");
   const [checkingMcp, setCheckingMcp] = useState(false);
   const [copiedMessage, setCopiedMessage] = useState<number | null>(null);
+  const [characterStatus, setCharacterStatus] = useState<CharacterPipelineStatus | null>(null);
+  const [characterFile, setCharacterFile] = useState("");
+  const [characterFormat, setCharacterFormat] = useState<"fbx" | "glb">("fbx");
+  const [characterBusy, setCharacterBusy] = useState(false);
+  const [characterMessage, setCharacterMessage] = useState("");
+  const [characterResult, setCharacterResult] = useState<CharacterResult | null>(null);
 
   async function refreshConversations(preferredId?: string) {
     const response = await fetch(`${API}/api/conversations`);
@@ -97,9 +105,48 @@ export default function App() {
     void check();
     const timer = window.setInterval(check, 10000);
     void checkUnrealStatus();
+    void refreshCharacterStatus();
     const unrealTimer = window.setInterval(() => void checkUnrealStatus(), 2000);
     return () => { active = false; window.clearInterval(timer); window.clearInterval(unrealTimer); };
   }, []);
+
+  async function refreshCharacterStatus() {
+    try {
+      const response = await fetch(`${API}/api/character-pipeline/status`);
+      if (!response.ok) throw new Error("Character pipeline status unavailable.");
+      setCharacterStatus(await response.json() as CharacterPipelineStatus);
+    } catch (error) { setCharacterMessage(error instanceof Error ? error.message : "Character pipeline status unavailable."); }
+  }
+
+  async function chooseCharacterFile() {
+    try {
+      const selected = await open({ multiple: false, title: "Choose a character mesh", filters: [{ name: "3D character mesh", extensions: ["fbx", "glb", "gltf", "obj", "dae", "stl", "ply"] }] });
+      if (typeof selected === "string") { setCharacterFile(selected); setCharacterResult(null); setCharacterMessage(""); }
+    } catch (error) { setCharacterMessage(error instanceof Error ? error.message : "Could not open the file picker."); }
+  }
+
+  async function launchMakeHuman() {
+    setCharacterBusy(true);
+    try {
+      const response = await fetch(`${API}/api/character-pipeline/launch-makehuman`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "MakeHuman could not be launched.");
+      setCharacterMessage(data.message || "MakeHuman launched.");
+    } catch (error) { setCharacterMessage(error instanceof Error ? error.message : "MakeHuman could not be launched."); }
+    finally { setCharacterBusy(false); }
+  }
+
+  async function processCharacter() {
+    if (!characterFile || characterBusy) return;
+    setCharacterBusy(true); setCharacterMessage("Blender is processing the mesh…"); setCharacterResult(null);
+    try {
+      const response = await fetch(`${API}/api/character-pipeline/process`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_path: characterFile, output_format: characterFormat }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Character processing failed.");
+      setCharacterResult(data as CharacterResult); setCharacterMessage(data.message || "Mesh processing complete.");
+    } catch (error) { setCharacterMessage(error instanceof Error ? error.message : "Character processing failed."); }
+    finally { setCharacterBusy(false); }
+  }
 
   async function checkUnrealStatus() {
     try {
@@ -313,6 +360,19 @@ export default function App() {
               <Play size={15} /> {unrealStatus.connected ? "Editor is open" : launchingEditor ? "Launching…" : "Launch Unreal Editor"}
             </button>
           </div>
+        </section>
+        <section className="character-studio">
+          <div className="character-studio-heading"><div className="character-studio-icon"><UserRound size={19} /></div><div><strong>Character Studio</strong><span>Free-first human creation · Blender processing · Unreal-ready export</span></div><button type="button" className="studio-refresh" onClick={() => void refreshCharacterStatus()}>Refresh tools</button></div>
+          <div className="character-tools-grid">
+            <div className={`character-tool ${characterStatus?.makehuman.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>MakeHuman</strong><small>{characterStatus?.makehuman.available ? "Detected · ready to launch" : "Not detected · optional install"}</small></div><button type="button" className="launch-editor-button secondary" onClick={() => void launchMakeHuman()} disabled={!backendOnline || !characterStatus?.makehuman.available || characterBusy}>Open MakeHuman</button></div>
+            <div className={`character-tool ${characterStatus?.blender.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>Blender</strong><small>{characterStatus?.blender.available ? "Detected · mesh processing ready" : "Not detected · required for processing"}</small></div><span className="tool-state">{characterStatus?.blender.available ? "Ready" : "Install"}</span></div>
+          </div>
+          <div className="character-workflow"><div className="character-workflow-title"><WandSparkles size={16} /><strong>Prepare a character mesh</strong></div><p>MakeHuman can create an adjustable human base. Export the character as FBX or GLB, then select it below for Blender normalization.</p>
+            <div className="character-file-row"><input aria-label="Selected character mesh" value={characterFile} readOnly placeholder="Choose an FBX, GLB, OBJ, DAE, STL or PLY file" /><button type="button" className="launch-editor-button secondary" onClick={() => void chooseCharacterFile()}>Browse mesh…</button><select value={characterFormat} onChange={(event) => setCharacterFormat(event.target.value as "fbx" | "glb")} aria-label="Export format"><option value="fbx">FBX for Unreal</option><option value="glb">GLB</option></select><button type="button" className="launch-editor-button" onClick={() => void processCharacter()} disabled={!backendOnline || !characterStatus?.blender.available || !characterFile || characterBusy}>{characterBusy ? "Processing…" : "Process mesh"}</button></div>
+            {characterMessage && <p className="character-feedback">{characterMessage}</p>}
+            {characterResult && <div className="character-result"><div><CheckCircle2 size={16} /><strong>Export created</strong><span>{characterResult.rigged ? "Existing armature detected and preserved" : "No armature detected — rigging still required"}</span></div><code>{characterResult.output}</code><small>{characterResult.output_bytes.toLocaleString()} bytes · {characterResult.report?.objects?.length || 0} mesh object(s) · {characterResult.report?.armatures?.length || 0} armature(s)</small>{characterResult.report?.warnings?.map((warning) => <small key={warning}>{warning}</small>)}</div>}
+          </div>
+          <div className="character-limitations"><strong>Pipeline boundaries</strong><span>Text-to-3D human generation, automatic skinning/rig creation, animation authoring and one-click Unreal skeletal-mesh import are not yet supported. This stage preserves an existing armature and exports a validated mesh; it does not pretend those later stages happened.</span></div>
         </section>
         <section className="chat">
           <div className="chat-heading"><div className="assistant-avatar"><Bot size={21} /></div><div><strong>AI development chat</strong><span>Gemini-powered · Unreal project inspection</span></div><span className="status-pill"><span className={backendOnline ? "dot" : "dot offline"} /> {backendOnline ? "Backend online" : "Backend offline"}</span></div>
