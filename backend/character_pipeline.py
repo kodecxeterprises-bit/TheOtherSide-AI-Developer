@@ -64,17 +64,19 @@ def find_makehuman() -> Path | None:
             local / "Programs/MakeHuman Community",
             Path.home() / "AppData/Local/Programs/MakeHuman",
             Path.home() / "AppData/Local/Programs/MakeHuman Community",
+            Path("C:/MakeHuman-App"),
         ]
         for root in roots:
             if root.is_dir():
-                for pattern in ("makehuman.exe", "makehuman-community.exe"):
-                    candidates.extend(root.rglob(pattern))
+                for pattern in ("makehuman.exe", "makehuman-community.exe", "makehuman-community*.exe"):
+                    candidates.extend(root.glob(pattern))
+                    candidates.extend(root.glob(f"*/{pattern}"))
     for candidate in candidates:
         try:
             path = candidate.expanduser()
             if path.is_file() and path.name.casefold() in {
                 "makehuman.exe", "makehuman-community.exe"
-            }:
+            } or path.name.casefold().startswith("makehuman-community_"):
                 return path.resolve()
         except OSError:
             continue
