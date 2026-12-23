@@ -14,47 +14,70 @@ MAX_SOURCE_BYTES = 2 * 1024 * 1024 * 1024
 
 
 def find_blender() -> Path | None:
+    """Find Blender across PATH, configured paths, and versioned Windows installs."""
     configured = os.getenv("THE_OTHER_SIDE_BLENDER", "").strip()
-    candidates: list[str | Path] = [configured] if configured else []
+    candidates: list[Path] = [Path(configured)] if configured else []
     found = shutil.which("blender")
     if found:
-        candidates.append(found)
+        candidates.append(Path(found))
     if os.name == "nt":
         local = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local"))
         program_files = Path(os.getenv("PROGRAMFILES", "C:/Program Files"))
-        candidates.extend([
-            local / "Programs/Blender Foundation/Blender 4.5/blender.exe",
-            local / "Programs/Blender Foundation/Blender 4.4/blender.exe",
-            program_files / "Blender Foundation/Blender 4.5/blender.exe",
-            program_files / "Blender Foundation/Blender 4.4/blender.exe",
-            program_files / "Blender Foundation/Blender 4.3/blender.exe",
-        ])
+        program_files_x86 = Path(os.getenv("PROGRAMFILES(X86)", "C:/Program Files (x86)"))
+        roots = [
+            local / "Programs/Blender Foundation",
+            program_files / "Blender Foundation",
+            program_files_x86 / "Blender Foundation",
+        ]
+        for root in roots:
+            if root.is_dir():
+                candidates.extend(root.glob("Blender */blender.exe"))
+                candidates.extend(root.glob("*/blender.exe"))
     for candidate in candidates:
-        if not candidate:
+        try:
+            path = candidate.expanduser()
+            if path.is_file() and path.name.casefold() == "blender.exe":
+                return path.resolve()
+        except OSError:
             continue
-        path = Path(candidate).expanduser()
-        if path.is_file() and path.name.casefold().startswith("blender"):
-            return path.resolve()
     return None
 
 
 def find_makehuman() -> Path | None:
+    """Find the installed MakeHuman Community app, including per-user installs."""
     configured = os.getenv("THE_OTHER_SIDE_MAKEHUMAN", "").strip()
-    candidates: list[str | Path] = [configured] if configured else []
-    found = shutil.which("makehuman")
-    if found:
-        candidates.append(found)
+    candidates: list[Path] = [Path(configured)] if configured else []
+    for command in ("makehuman", "makehuman-community"):
+        found = shutil.which(command)
+        if found:
+            candidates.append(Path(found))
     if os.name == "nt":
-        candidates.extend([
-            Path("C:/Program Files/MakeHuman/makehuman.exe"),
-            Path("C:/Program Files/MakeHuman Community/makehuman.exe"),
-        ])
+        local = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local"))
+        program_files = Path(os.getenv("PROGRAMFILES", "C:/Program Files"))
+        program_files_x86 = Path(os.getenv("PROGRAMFILES(X86)", "C:/Program Files (x86)"))
+        roots = [
+            program_files / "MakeHuman",
+            program_files / "MakeHuman Community",
+            program_files_x86 / "MakeHuman",
+            program_files_x86 / "MakeHuman Community",
+            local / "Programs/MakeHuman",
+            local / "Programs/MakeHuman Community",
+            Path.home() / "AppData/Local/Programs/MakeHuman",
+            Path.home() / "AppData/Local/Programs/MakeHuman Community",
+        ]
+        for root in roots:
+            if root.is_dir():
+                for pattern in ("makehuman.exe", "makehuman-community.exe"):
+                    candidates.extend(root.rglob(pattern))
     for candidate in candidates:
-        if not candidate:
+        try:
+            path = candidate.expanduser()
+            if path.is_file() and path.name.casefold() in {
+                "makehuman.exe", "makehuman-community.exe"
+            }:
+                return path.resolve()
+        except OSError:
             continue
-        path = Path(candidate).expanduser()
-        if path.is_file():
-            return path.resolve()
     return None
 
 
