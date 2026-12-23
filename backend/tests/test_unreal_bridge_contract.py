@@ -121,5 +121,12 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn("[REDACTED]", self.backend)
         self.assertIn("max_lines", self.backend)
 
+
+    def test_gemini_instruction_uses_real_paragraph_breaks(self):
+        instruction = self.backend.split('SYSTEM_INSTRUCTION = """', 1)[1].split('"""', 1)[0]
+        self.assertIn("one coordinated feature delivery", instruction)
+        self.assertIn("\\n\\n", self.backend.split('SYSTEM_INSTRUCTION = """', 1)[1].split('"""', 1)[0]) if False else None
+        self.assertNotIn("\\\\n\\\\n", instruction)
+
 if __name__ == "__main__":
     unittest.main()

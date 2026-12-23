@@ -1,58 +1,60 @@
 # THE OTHER SIDE AI DEVELOPER — Desktop
 
-Desktop development branch for the AI assistant.
+Gemini-first Unreal Engine 5.8 development assistant. The desktop application uses React, TypeScript, Vite and Tauri 2, with a local FastAPI backend and SQLite conversation history.
 
-## Current implementation
+## Implemented capabilities
 
-- React + TypeScript + Vite desktop interface wrapped in Tauri 2.
-- Local FastAPI backend with Gemini function calling and SQLite chat history.
-- Authenticated localhost Unreal Editor bridge, with project info, Asset Registry listing, asset metadata inspection, and level actor inspection.
-- Gemini can create/update allowlisted UTF-8 source/config files in autonomous mode. Existing files require a fresh SHA-256; writes are atomic and backed up. Approval mode previews edits without writing.
-- Gemini can inspect Blueprint parent/generated classes, declared variables, graph/node/pin structure, defaults, and link counts. It can create new Blueprint assets from a selected parent class, add user-authored function graphs, add native override/custom event nodes, add call-function nodes, connect pins through Unreal's K2 graph schema, add supported typed member variables through Unreal's Blueprint editor APIs, compile the Blueprint, and save the asset. It can also spawn Actor classes and update transforms of actors in the current editor level. Blueprint graph authoring includes variable getter/setter nodes, typed function input/output parameters, and construction-script ActorComponent creation with optional parent attachment. Approval mode previews these operations; autonomous mode executes them as Unreal editor transactions. The level must be saved in Unreal to persist changes.
-- Gemini can invoke Unreal AutomationTool to compile/package the installed plugin for Win64 in autonomous mode; approval mode previews the build. The resulting package is kept under the project Saved folder and does not silently replace the installed plugin.\n- Windows installer workflow packages the Python backend and bundled plugin resources and runs backend syntax, safety, and bridge-contract tests.
+- Gemini chat with approval and autonomous execution modes.
+- Authenticated localhost bridge to the running Unreal Editor.
+- Live project information, Asset Registry discovery, asset inspection, level actor inspection, actor spawning and transform editing.
+- Blueprint inspection, creation, member variables, function graphs and typed parameters, event nodes, function-call nodes, variable getter/setter nodes, ActorComponent creation, pin connections, compilation, saving and read-back inspection.
+- Per-Blueprint compiler status, error and warning counts, and a bounded, filtered, secret-redacted excerpt from the latest project log.
+- Unreal AutomationTool workflow to compile/package the installed bridge plugin for Win64. The package is staged under the project Saved folder and is not silently installed over the active plugin.
+- Safe allowlisted UTF-8 project-file editing with previews, SHA-256 concurrency checks, atomic writes and backups.
+- Configurable Unreal MCP stdio discovery and an explicit backend MCP tool-call endpoint. MCP tools are not yet dynamically injected into Gemini chat.
 
-## Coordinated autonomous feature workflow
+## Autonomous workflow
 
-Gemini is instructed to treat a high-level feature request as one coordinated delivery across project/world discovery, Blueprint engineering, character systems, world/gameplay systems, and validation/repair. The agent plans dependencies, inspects before and after edits, uses existing project assets, preserves character/input/story continuity, and attempts targeted reversible repairs when actual Unreal errors are returned. The tool-call ceiling is 32 rounds per chat turn. This is an orchestration policy over the currently implemented bridge commands, not a separate deterministic build engine.
+Gemini is instructed to treat a high-level request as one coordinated delivery: inspect the project and target assets, plan dependencies, implement using supported editor operations, compile affected Blueprints, inspect diagnostics on failure, attempt targeted supported repairs, and verify the final editor state. It must preserve existing project assets, Enhanced Input setup, character behavior and story continuity. Approval mode previews supported edits; autonomous mode executes them.
 
-Character and gameplay domains (movement, camera, health, stamina, combat, interaction, NPCs, dialogue, missions, inventory, pickups, and environmental interactions) are supported as design targets only to the extent that the live project exposes compatible assets and the current Blueprint/actor commands can implement them. Animation authoring, general asset import, component property editing, PIE/gameplay automation, and full packaged-game validation remain unsupported.
+The current bridge is strongest at Blueprint and level-editor operations. Character/gameplay concepts such as movement, health, stamina, combat, NPCs, dialogue, missions and inventory can be implemented only where compatible project assets and supported node operations exist. They are not turnkey subsystems.
 
-## Build–Test–Repair foundation\n\nThe bridge now exposes an explicit compile operation for an exact project Blueprint path. It returns Unreal's Blueprint status, compiler error/warning counts, and whether the package was saved. The backend also exposes a bounded, filtered, secret-redacted read-only excerpt from the latest project log. Gemini is instructed to compile after edits, inspect real diagnostics on failure, make only targeted supported repairs, and recompile before reporting success. This provides a real compile/diagnose/retry loop over the current supported editor operations; it is not yet PIE/gameplay automation, automatic C++ source patching, or full packaged-game testing.\n\n## Current engineering boundary
+## Remaining engineering boundaries
 
-This is not yet the full autonomous Unreal developer originally envisioned. The custom plugin supports Blueprint asset creation, typed member variables, variable getter/setter nodes, typed function input/output parameters, Construction Script ActorComponent creation, event and call-function nodes, pin connections, compile/save, and read-back inspection. It does not yet implement arbitrary node classes, component property editing/removal, general asset creation/import, animation or Sequencer authoring, actor/component deletion, PIE/gameplay automation, or end-to-end log-driven test/repair orchestration. The Windows CI job packages the plugin source but does not compile it against Unreal Engine 5.8.4. These capabilities must not be described as complete until implemented and validated in the target editor.
+The following are not yet implemented as complete autonomous capabilities:
 
-The optional Unreal MCP stdio client can discover and call tools exposed by a separately configured MCP server. It is not automatically connected to the custom bridge, and Gemini chat does not yet dynamically expose those MCP tools.
+- Arbitrary Blueprint node-class authoring and broad component property editing/removal.
+- General asset import, animation authoring, Sequencer and cinematic workflows.
+- PIE start/stop and automated in-game assertions.
+- Automated packaged-game builds and runtime smoke tests.
+- Fully automatic C++ source diagnosis/patching and rollback of every partially applied Blueprint operation.
+- Dynamic invocation of discovered MCP tools directly by Gemini.
+- A verified native C++ plugin build against the user's installed Unreal Engine 5.8.4. GitHub CI packages the desktop app and runs Python/contract tests; GitHub runners do not have the user's licensed/local Unreal installation.
+
+Do not describe these remaining items as complete until implemented and tested in Unreal Engine 5.8.4.
 
 ## Requirements
-- Node.js 22 or newer
+
+- Windows 10/11
+- Node.js 22+
 - npm
+- Python 3.12 for backend development
+- Unreal Engine 5.8 for live editor integration
 
 ## Run locally
+
 ```bash
 cd desktop
 npm install
 npm run dev
 ```
 
-## Production UI build
-```bash
-npm run build
-```
+## Build the Windows desktop installer
 
-The UI currently provides a chat workspace shell. It does not yet connect to Unreal Engine or execute project changes.
-Never commit API keys or local `.env` files.
+The `Windows desktop installer` GitHub Actions workflow runs backend syntax checks and tests, packages the Python backend, builds the Tauri application and uploads the NSIS installer artifact.
 
+## Build the Unreal plugin locally
 
-## Unreal MCP tool discovery (desktop integration)
+Use the desktop app's **Build Unreal Plugin** action while the correct project and Unreal Engine installation are configured. This invokes Unreal AutomationTool against the local engine. Review the build log and resulting package before installing it; do not replace a plugin that is currently loaded by Unreal Editor.
 
-The desktop backend now includes a configurable MCP stdio client and exposes:
-- `GET /api/unreal/mcp/tools` — starts the configured MCP server, performs MCP initialization, and lists the tools it actually exposes.
-- `POST /api/unreal/mcp/call` — validates a requested tool name against the discovered tool list, then invokes that MCP tool.
-
-Configure the MCP server in the private per-user backend `.env` file (never commit credentials):
-- `THE_OTHER_SIDE_MCP_COMMAND` — executable or absolute path for the MCP server.
-- `THE_OTHER_SIDE_MCP_ARGS` — JSON array of command-line arguments, for example `["--stdio"]`.
-
-The UI's **Discover Unreal MCP tools** action reports the real discovered tool names or a clear configuration/connection error. It does not infer tools from project files. The MCP server must implement the standard newline-delimited MCP stdio transport and be launchable on the same Windows machine.
-
-**Important current boundary:** MCP tool discovery and an explicit backend tool-call API are implemented, but Gemini chat has not yet been wired to dynamically invoke the discovered MCP tools. Blueprint editing is therefore not yet an end-to-end desktop capability. The custom loopback bridge and MCP stdio server are separate integration paths; a running UE-MCP server must be configured explicitly before discovery can succeed.
+Never commit API keys, bridge credentials or local `.env` files.
