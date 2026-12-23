@@ -32,6 +32,7 @@
 #include "K2Node_VariableSet.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
+#include "K2Node_EditablePinBase.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
 #include "Components/ActorComponent.h"
@@ -750,7 +751,14 @@ namespace
         const FScopedTransaction Transaction(NSLOCTEXT("TheOtherSideAI", "AddBlueprintFunctionParameter", "TheOtherSideAI: Add Function Parameter"));
         Blueprint->Modify(); Graph->Modify(); TargetNode->Modify();
         const EEdGraphPinDirection PinDirection = Direction == TEXT("input") ? EGPD_Output : EGPD_Input;
-        TargetNode->CreateUserDefinedPin(PinName, PinType, PinDirection);
+        UK2Node_EditablePinBase* EditableTarget = Cast<UK2Node_EditablePinBase>(TargetNode);
+        if (!EditableTarget)
+            return MakeError(TEXT("The selected function node does not support user-defined pins."));
+        FText PinError;
+        if (!EditableTarget->CanCreateUserDefinedPin(PinType, PinDirection, PinError))
+            return MakeError(PinError.IsEmpty() ? TEXT("Unreal rejected this function parameter type or direction.") : PinError.ToString());
+        if (!EditableTarget->CreateUserDefinedPin(PinName, PinType, PinDirection, false))
+            return MakeError(TEXT("Unreal could not create the requested function parameter."));
         if (!CompileAndSaveBlueprint(Blueprint))
             return MakeError(TEXT("Function parameter was added, but Blueprint compilation or saving failed."));
         TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
@@ -879,7 +887,7 @@ namespace
                     TArray<TSharedPtr<FJsonValue>> Pins;
                     for (UEdGraphPin* Pin : Node->Pins)
                     {
-                        if (!IsValid(Pin)) continue;
+                        if (!Pin) continue;
                         TSharedPtr<FJsonObject> PinItem = MakeShared<FJsonObject>();
                         PinItem->SetStringField(TEXT("name"), Pin->PinName.ToString());
                         PinItem->SetStringField(TEXT("direction"), Pin->Direction == EGPD_Input ? TEXT("input") : TEXT("output"));
