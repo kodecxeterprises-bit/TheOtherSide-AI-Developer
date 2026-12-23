@@ -16,7 +16,6 @@ public class TheOtherSideAI : ModuleRules
             "Json",
             "JsonUtilities",
             "AssetRegistry",
-            "EdGraph",
             "BlueprintGraph",
             "KismetCompiler",
             "UnrealEd"
