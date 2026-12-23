@@ -1,0 +1,16 @@
+import unittest
+
+from character_pipeline import pipeline_status
+
+
+class CharacterPipelineTests(unittest.TestCase):
+    def test_status_is_free_first_and_reports_supported_formats(self):
+        status = pipeline_status()
+        self.assertTrue(status["ok"])
+        self.assertIn(".fbx", status["supported_inputs"])
+        self.assertIn(".glb", status["supported_outputs"])
+        self.assertTrue(any("does not invent" in item for item in status["limitations"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

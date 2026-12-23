@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+
+SUPPORTED_INPUTS = {".fbx", ".glb", ".gltf", ".obj", ".dae", ".stl", ".ply"}
+SUPPORTED_OUTPUTS = {".fbx", ".glb"}
+MAX_SOURCE_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def find_blender() -> Path | None:
+    configured = os.getenv("THE_OTHER_SIDE_BLENDER", "").strip()
+    candidates: list[str | Path] = [configured] if configured else []
+    found = shutil.which("blender")
+    if found:
+        candidates.append(found)
+    if os.name == "nt":
+        local = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local"))
+        program_files = Path(os.getenv("PROGRAMFILES", "C:/Program Files"))
+        candidates.extend([
+            local / "Programs/Blender Foundation/Blender 4.5/blender.exe",
+            local / "Programs/Blender Foundation/Blender 4.4/blender.exe",
+            program_files / "Blender Foundation/Blender 4.5/blender.exe",
+            program_files / "Blender Foundation/Blender 4.4/blender.exe",
+            program_files / "Blender Foundation/Blender 4.3/blender.exe",
+        ])
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = Path(candidate).expanduser()
+        if path.is_file() and path.name.casefold().startswith("blender"):
+            return path.resolve()
+    return None
+
+
+def find_makehuman() -> Path | None:
+    configured = os.getenv("THE_OTHER_SIDE_MAKEHUMAN", "").strip()
+    candidates: list[str | Path] = [configured] if configured else []
+    found = shutil.which("makehuman")
+    if found:
+        candidates.append(found)
+    if os.name == "nt":
+        candidates.extend([
+            Path("C:/Program Files/MakeHuman/makehuman.exe"),
+            Path("C:/Program Files/MakeHuman Community/makehuman.exe"),
+        ])
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = Path(candidate).expanduser()
+        if path.is_file():
+            return path.resolve()
+    return None
+
+
+def pipeline_status() -> dict[str, Any]:
+    blender = find_blender()
+    makehuman = find_makehuman()
+    return {
+        "ok": True,
+        "blender": {"available": blender is not None, "path": str(blender) if blender else None},
+        "makehuman": {"available": makehuman is not None, "path": str(makehuman) if makehuman else None},
+        "supported_inputs": sorted(SUPPORTED_INPUTS),
+        "supported_outputs": sorted(SUPPORTED_OUTPUTS),
+        "capabilities": [
+            "Detect local Blender installation",
+            "Validate and normalize externally generated or MakeHuman character meshes",
+            "Export FBX or glTF for Unreal Engine import",
+        ],
+        "limitations": [
+            "This free-first stage does not invent a realistic human mesh from text.",
+            "Automatic skeletal rigging and animation authoring are not included in this stage.",
+            "MakeHuman is an optional external free tool and must be installed separately.",
+        ],
+    }
+
+
+def process_character_mesh(source_path: str, output_format: str = "fbx") -> dict[str, Any]:
+    blender = find_blender()
+    if not blender:
+        raise RuntimeError("Blender was not detected. Install Blender or set THE_OTHER_SIDE_BLENDER to blender.exe.")
+    source = Path(source_path).expanduser().resolve()
+    if not source.is_file():
+        raise ValueError("The selected character mesh file does not exist.")
+    if source.suffix.casefold() not in SUPPORTED_INPUTS:
+        raise ValueError(f"Unsupported source format. Supported: {', '.join(sorted(SUPPORTED_INPUTS))}.")
+    if source.stat().st_size <= 0 or source.stat().st_size > MAX_SOURCE_BYTES:
+        raise ValueError("The source mesh must be non-empty and no larger than 2 GB.")
+    output_format = output_format.lower().lstrip(".")
+    if output_format not in {"fbx", "glb"}:
+        raise ValueError("Output format must be fbx or glb.")
+
+    from agent.tools import project_root
+    root = project_root()
+    output_dir = root / "Saved" / "TheOtherSideAI" / "CharacterPipeline"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output = output_dir / f"{source.stem}_unreal_ready.{output_format}"
+    report_path = output_dir / f"{source.stem}_pipeline_report.json"
+    script = r"""
+import bpy, json, os, sys, traceback
+source, output, report = sys.argv[-3:]
+result = {"ok": False, "source": source, "output": output, "objects": [], "warnings": []}
+try:
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.object.delete(use_global=False)
+    ext = os.path.splitext(source)[1].lower()
+    if ext == '.fbx': bpy.ops.import_scene.fbx(filepath=source)
+    elif ext in ('.glb', '.gltf'): bpy.ops.import_scene.gltf(filepath=source)
+    elif ext == '.obj':
+        if hasattr(bpy.ops.wm, 'obj_import'): bpy.ops.wm.obj_import(filepath=source)
+        else: bpy.ops.import_scene.obj(filepath=source)
+    elif ext == '.dae': bpy.ops.wm.collada_import(filepath=source)
+    elif ext == '.stl': bpy.ops.wm.stl_import(filepath=source)
+    elif ext == '.ply': bpy.ops.wm.ply_import(filepath=source)
+    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    if not meshes: raise RuntimeError('No mesh objects were imported from the source file.')
+    for obj in meshes:
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+        result['objects'].append({"name": obj.name, "vertices": len(obj.data.vertices), "polygons": len(obj.data.polygons)})
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in meshes: obj.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if output.lower().endswith('.fbx'):
+        bpy.ops.export_scene.fbx(filepath=output, use_selection=True, object_types={'MESH','ARMATURE'}, add_leaf_bones=False, bake_anim=False)
+    else:
+        bpy.ops.export_scene.gltf(filepath=output, export_format='GLB', use_selection=True)
+    result['ok'] = os.path.isfile(output) and os.path.getsize(output) > 0
+    result['output_bytes'] = os.path.getsize(output) if result['ok'] else 0
+except Exception as exc:
+    result['error'] = str(exc)
+    result['traceback'] = traceback.format_exc(limit=8)
+with open(report, 'w', encoding='utf-8') as handle: json.dump(result, handle, indent=2)
+if not result.get('ok'): raise RuntimeError(result.get('error', 'Blender export failed'))
+"""
+    with tempfile.TemporaryDirectory(prefix="tos-character-") as temp:
+        script_path = Path(temp) / "process_mesh.py"
+        script_path.write_text(script, encoding="utf-8")
+        completed = subprocess.run(
+            [str(blender), "--background", "--factory-startup", "--python", str(script_path), "--",
+             str(source), str(output), str(report_path)],
+            capture_output=True, text=True, timeout=900, check=False,
+            cwd=str(output_dir),
+        )
+    report: dict[str, Any] = {}
+    if report_path.is_file():
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report = {}
+    if completed.returncode != 0 or not report.get("ok") or not output.is_file():
+        tail = (completed.stderr or completed.stdout or "No Blender diagnostic output.")[-5000:]
+        raise RuntimeError(f"Blender processing failed: {report.get('error', tail)}")
+    return {
+        "ok": True, "source": str(source), "output": str(output),
+        "output_bytes": output.stat().st_size, "report": report,
+        "message": "Mesh normalized and exported. This does not imply skeletal rigging or Unreal import; those are separate verified stages.",
+    }
