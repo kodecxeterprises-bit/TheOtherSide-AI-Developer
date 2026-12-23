@@ -33,6 +33,7 @@ from agent.workspace import preview_project_file_change, apply_project_file_chan
 from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
+from character_pipeline import pipeline_status, process_character_mesh
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.2.0")
 app.add_middleware(
@@ -398,6 +399,11 @@ class SettingsRequest(BaseModel):
     project_path: str = Field(min_length=1, max_length=1000)
 
 
+class CharacterMeshRequest(BaseModel):
+    source_path: str = Field(min_length=1, max_length=2000)
+    output_format: str = Field(default="fbx", pattern="^(fbx|glb)$")
+
+
 class ApiKeyRequest(BaseModel):
     api_key: str = Field(min_length=10, max_length=500)
 
@@ -435,6 +441,23 @@ def status():
         "database": "sqlite",
         "database_path": str(DATABASE_PATH),
     }
+
+
+@app.get("/api/character-pipeline/status")
+def character_pipeline_status():
+    return pipeline_status()
+
+
+@app.post("/api/character-pipeline/process")
+def character_pipeline_process(request: CharacterMeshRequest):
+    try:
+        return process_character_mesh(request.source_path, request.output_format)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=504, detail="Blender exceeded the 15-minute processing limit.") from exc
 
 
 def _editor_executable(candidate: Path) -> Path | None:
