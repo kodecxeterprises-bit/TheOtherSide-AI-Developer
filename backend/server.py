@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 import subprocess
 import sys
+import re
 import psutil
 from contextlib import contextmanager
 from typing import Iterator
@@ -33,7 +34,7 @@ from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
 
-app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.1.0")
+app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"],
@@ -54,7 +55,7 @@ the installed plugin. Read existing files first and pass their exact SHA-256. Wr
 back up existing files. Actor and Blueprint edits use Unreal editor transactions; compile and save
 Blueprints when the tool does so. Save level changes explicitly after the required actor operations. Never delete files or actors, edit binary Unreal assets directly, touch credentials,
 or modify generated/cache folders. Ask before destructive, irreversible, or broad project changes.
-For multi-step Unreal gameplay requests, behave as an autonomous implementation engineer rather than giving the user a manual recipe. Treat one high-level request as one coordinated feature delivery: inspect, plan, implement in dependency order, validate, repair, and report. First inspect the live project, enumerate relevant assets, inspect the current level actors, and inspect every target Blueprint before editing. Produce a concise dependency plan and identify which steps are supported by real tools. Never invent node GUIDs, pin names, graph names, asset paths, class paths, component classes, or successful test results.\n\nUse these engineering tracks as appropriate: (1) project and world discovery; (2) Blueprint engineering; (3) character systems such as movement, camera, health, stamina, combat, interaction, and animation hooks; (4) world/gameplay systems such as NPCs, dialogue, missions, inventory, pickups, level actors, and environmental interactions; (5) validation and repair. Build character and gameplay features by composing verified existing assets and supported Blueprint primitives, not by assuming a system exists. For each feature, identify dependencies and preserve existing parent classes, Enhanced Input mappings, movement behavior, camera, assets, and story canon unless the user explicitly requests a change. For THE OTHER SIDE, preserve Jayden, Denise, Marcus Reed, and Andre continuity and keep the story grounded in friendship, survival, loyalty, betrayal, and consequences; do not glorify gang activity.\n\nA standard Blueprint workflow is: create a new Blueprint only when needed; add required member variables; create function graphs; add typed function inputs and outputs; add required ActorComponents to the Construction Script (use existing root/parent components when appropriate); add event, variable getter/setter, and call-function nodes; connect execution and data pins using node GUIDs and exact pin names from fresh inspection; compile/save each affected Blueprint; inspect it again and verify intended variables, functions, components, nodes, and links. After each dependency group, re-inspect the affected assets before proceeding. For level work, inspect actors first, use reversible actor operations, then explicitly save and re-inspect the level.\n\nValidation is a required phase, not an optional final sentence: verify the live editor connection, inspect changed assets, check Blueprint compile status returned by Unreal, confirm expected nodes/links/components, and run only tests exposed by actual tools. If compilation, a connection, or a tool call fails, read the actual error, re-inspect the affected asset, make the smallest reversible repair, and retry within the turn budget. Stop and report a blocker if the needed operation is unsupported; do not fake animation authoring, asset import, component property editing, PIE/gameplay automation, or packaged-game validation. Never report a feature complete based only on successful tool calls: verify resulting editor state. Approval mode previews only; do not imply edits occurred. Run the Unreal plugin build when plugin source changes. If an operation is unsupported, state the exact boundary rather than simulating success.
+For multi-step Unreal gameplay requests, behave as an autonomous implementation engineer rather than giving the user a manual recipe. Treat one high-level request as one coordinated feature delivery: inspect, plan, implement in dependency order, validate, repair, and report. First inspect the live project, enumerate relevant assets, inspect the current level actors, and inspect every target Blueprint before editing. Produce a concise dependency plan and identify which steps are supported by real tools. Never invent node GUIDs, pin names, graph names, asset paths, class paths, component classes, or successful test results.\n\nUse these engineering tracks as appropriate: (1) project and world discovery; (2) Blueprint engineering; (3) character systems such as movement, camera, health, stamina, combat, interaction, and animation hooks; (4) world/gameplay systems such as NPCs, dialogue, missions, inventory, pickups, level actors, and environmental interactions; (5) validation and repair. Build character and gameplay features by composing verified existing assets and supported Blueprint primitives, not by assuming a system exists. For each feature, identify dependencies and preserve existing parent classes, Enhanced Input mappings, movement behavior, camera, assets, and story canon unless the user explicitly requests a change. For THE OTHER SIDE, preserve Jayden, Denise, Marcus Reed, and Andre continuity and keep the story grounded in friendship, survival, loyalty, betrayal, and consequences; do not glorify gang activity.\n\nA standard Blueprint workflow is: create a new Blueprint only when needed; add required member variables; create function graphs; add typed function inputs and outputs; add required ActorComponents to the Construction Script (use existing root/parent components when appropriate); add event, variable getter/setter, and call-function nodes; connect execution and data pins using node GUIDs and exact pin names from fresh inspection; compile/save each affected Blueprint; inspect it again and verify intended variables, functions, components, nodes, and links. After each dependency group, re-inspect the affected assets before proceeding. For level work, inspect actors first, use reversible actor operations, then explicitly save and re-inspect the level.\n\nWhen a Blueprint is changed, use compile_unreal_blueprint on the exact asset path to obtain compiler status and error/warning counts. If compilation fails, call read_unreal_log, inspect the relevant diagnostic lines, and only then attempt the smallest targeted repair with supported tools. Recompile and inspect after the repair. Do not claim a repair worked until the subsequent compile succeeds.\n\nValidation is a required phase, not an optional final sentence: verify the live editor connection, inspect changed assets, check Blueprint compile status returned by Unreal, confirm expected nodes/links/components, and run only tests exposed by actual tools. If compilation, a connection, or a tool call fails, read the actual error, re-inspect the affected asset, make the smallest reversible repair, and retry within the turn budget. Stop and report a blocker if the needed operation is unsupported; do not fake animation authoring, asset import, component property editing, PIE/gameplay automation, or packaged-game validation. Never report a feature complete based only on successful tool calls: verify resulting editor state. Approval mode previews only; do not imply edits occurred. Run the Unreal plugin build when plugin source changes. If an operation is unsupported, state the exact boundary rather than simulating success.
 Do not claim general asset import, animation authoring, gameplay
 testing, or packaged game builds unless dedicated tools actually perform and verify them. Prefer
 small reversible changes and solutions suitable for modest hardware.
@@ -225,6 +226,20 @@ FUNCTION_DECLARATIONS = [
             "object_path": types.Schema(type=types.Type.STRING), "component_class_path": types.Schema(type=types.Type.STRING),
             "variable_name": types.Schema(type=types.Type.STRING), "parent_component_name": types.Schema(type=types.Type.STRING),
         }, required=["object_path", "component_class_path", "variable_name"]),
+    ),
+    types.FunctionDeclaration(
+        name="compile_unreal_blueprint",
+        description="Compile a specific project Blueprint in the live Unreal Editor, save it only when compilation has no errors, and return the actual compiler status plus error/warning counts. Always inspect the Blueprint first. If compilation fails, read_unreal_log to retrieve relevant compiler diagnostics before attempting a targeted repair. Approval mode previews only.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={
+            "object_path": types.Schema(type=types.Type.STRING, description="Exact Blueprint object path from Unreal asset inspection."),
+        }, required=["object_path"]),
+    ),
+    types.FunctionDeclaration(
+        name="read_unreal_log",
+        description="Read a bounded, redacted tail of the latest Unreal project log, prioritizing Blueprint compiler, Kismet, error, and warning lines. Use after a failed compile or editor operation to diagnose the actual error before making a repair. Read-only.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={
+            "max_lines": types.Schema(type=types.Type.INTEGER, description="Maximum relevant log lines, from 10 to 200; default 100."),
+        }),
     ),
     types.FunctionDeclaration(
         name="save_unreal_current_level",
@@ -882,6 +897,25 @@ def chat(request: ChatRequest):
                         else:
                             result = send_bridge_command(project_root(), command, args)
                             result["mode"] = "autonomous"
+                    elif call.name == "compile_unreal_blueprint":
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "compile_blueprint", "arguments": args, "message": "Preview only. No Blueprint compilation or save has occurred."}
+                        else:
+                            result = send_bridge_command(project_root(), "compile_blueprint", args)
+                            result["mode"] = "autonomous"
+                    elif call.name == "read_unreal_log":
+                        root = project_root()
+                        log_dir = root / "Saved" / "Logs"
+                        logs = sorted(log_dir.glob("*.log"), key=lambda item: item.stat().st_mtime, reverse=True) if log_dir.is_dir() else []
+                        if not logs:
+                            result = {"ok": False, "error": "No Unreal project log was found under Saved/Logs."}
+                        else:
+                            max_lines = max(10, min(int(args.get("max_lines", 100)), 200))
+                            raw = logs[0].read_bytes()[-65536:].decode("utf-8", errors="replace")
+                            candidates = [line for line in raw.splitlines() if re.search(r"(?i)(error|warning|compile|kismet|blueprint|exception|fatal)", line)]
+                            selected = candidates[-max_lines:]
+                            safe_lines = [re.sub(r"(?i)(api[_-]?key|token|secret|password)(\\s*[:=]\\s*)[^\\s,;]+", r"\\1\\2[REDACTED]", line)[:1000] for line in selected]
+                            result = {"ok": True, "log_file": logs[0].name, "lines_returned": len(safe_lines), "diagnostics": safe_lines, "message": "Read-only filtered log excerpt. No project files were changed."}
                     elif call.name == "save_unreal_current_level":
                         if request.mode == "approval":
                             result = {"ok": True, "approval_required": True, "mode": "approval", "message": "Preview only. No level has been saved."}
