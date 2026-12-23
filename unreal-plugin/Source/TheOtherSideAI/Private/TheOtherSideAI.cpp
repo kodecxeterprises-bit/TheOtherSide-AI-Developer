@@ -35,6 +35,7 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
 #include "Components/ActorComponent.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "EdGraph/EdGraphPin.h"
@@ -232,6 +233,38 @@ namespace
         if (UEdGraph* Graph = FindIn(Blueprint->UbergraphPages)) return Graph;
         if (UEdGraph* Graph = FindIn(Blueprint->FunctionGraphs)) return Graph;
         return FindIn(Blueprint->MacroGraphs);
+    }
+
+    TSharedPtr<FJsonObject> CompileBlueprintWithDiagnostics(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString ObjectPath;
+        if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("object_path"), ObjectPath) || ObjectPath.IsEmpty())
+            return MakeError(TEXT("object_path is required."));
+        if (!ObjectPath.StartsWith(TEXT("/Game/")))
+            return MakeError(TEXT("Only project Blueprints under /Game can be compiled by this command."));
+        UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath);
+        if (!Blueprint)
+            return MakeError(TEXT("The requested project Blueprint could not be loaded."));
+        FCompilerResultsLog CompilerResults;
+        FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::None, &CompilerResults);
+        const bool bCompiled = Blueprint->Status != BS_Error && CompilerResults.NumErrors == 0;
+        bool bSaved = false;
+        if (bCompiled)
+        {
+            TArray<UPackage*> PackagesToSave;
+            PackagesToSave.Add(Blueprint->GetOutermost());
+            bSaved = UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true);
+        }
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), bCompiled && bSaved);
+        Result->SetBoolField(TEXT("compiled"), bCompiled);
+        Result->SetBoolField(TEXT("saved"), bSaved);
+        Result->SetStringField(TEXT("object_path"), ObjectPath);
+        Result->SetStringField(TEXT("status"), Blueprint->Status == BS_Error ? TEXT("error") : (Blueprint->Status == BS_UpToDate ? TEXT("up_to_date") : TEXT("unknown_or_needs_attention")));
+        Result->SetNumberField(TEXT("error_count"), CompilerResults.NumErrors);
+        Result->SetNumberField(TEXT("warning_count"), CompilerResults.NumWarnings);
+        Result->SetStringField(TEXT("message"), bCompiled ? (bSaved ? TEXT("Blueprint compiled without compiler errors and was saved.") : TEXT("Blueprint compiled without errors, but saving failed.")) : TEXT("Blueprint compilation reported errors. Read the latest Unreal log before attempting a targeted repair."));
+        return Result;
     }
 
     bool CompileAndSaveBlueprint(UBlueprint* Blueprint)
@@ -1060,7 +1093,7 @@ namespace
                             TSharedPtr<FJsonObject> Ping = MakeShared<FJsonObject>();
                             Ping->SetBoolField(TEXT("ok"), true);
                             Ping->SetStringField(TEXT("plugin"), TEXT("TheOtherSideAI"));
-                            Ping->SetStringField(TEXT("version"), TEXT("1.1.0"));
+                            Ping->SetStringField(TEXT("version"), TEXT("1.2.0"));
                             TArray<TSharedPtr<FJsonValue>> Capabilities;
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("ping")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("get_project_info")));
@@ -1080,10 +1113,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_variable_node")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_function_parameter")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_component")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("compile_blueprint")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins") || Command == TEXT("add_blueprint_event_node") || Command == TEXT("add_blueprint_variable_node") || Command == TEXT("add_blueprint_function_parameter") || Command == TEXT("add_blueprint_component"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins") || Command == TEXT("add_blueprint_event_node") || Command == TEXT("add_blueprint_variable_node") || Command == TEXT("add_blueprint_function_parameter") || Command == TEXT("add_blueprint_component") || Command == TEXT("compile_blueprint"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -1105,7 +1139,8 @@ namespace
                                 else if (Command == TEXT("add_blueprint_event_node")) CommandResult = AddBlueprintEventNode(Payload);
                                 else if (Command == TEXT("add_blueprint_variable_node")) CommandResult = AddBlueprintVariableNode(Payload);
                                 else if (Command == TEXT("add_blueprint_function_parameter")) CommandResult = AddBlueprintFunctionParameter(Payload);
-                                else CommandResult = AddBlueprintComponent(Payload);
+                                else if (Command == TEXT("add_blueprint_component")) CommandResult = AddBlueprintComponent(Payload);
+                                else CommandResult = CompileBlueprintWithDiagnostics(Payload);
                                 Completed->Trigger();
                             });
                             Completed->Wait();
