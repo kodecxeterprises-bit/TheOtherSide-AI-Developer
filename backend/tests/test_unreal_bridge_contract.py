@@ -98,7 +98,7 @@ class UnrealBridgeContractTests(unittest.TestCase):
         self.assertIn("Pin->LinkedTo.Num()", self.plugin)
 
     def test_autonomous_workflow_requires_inspection_validation_and_repair(self):
-        for phrase in ("one coordinated feature delivery", "Validation is a required phase", "smallest reversible repair", "never fake animation authoring"):
+        for phrase in ("one coordinated feature delivery", "Validation is a required phase", "smallest reversible repair", "do not fake animation authoring"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.backend)
 
@@ -125,8 +125,7 @@ class UnrealBridgeContractTests(unittest.TestCase):
     def test_gemini_instruction_uses_real_paragraph_breaks(self):
         instruction = self.backend.split('SYSTEM_INSTRUCTION = """', 1)[1].split('"""', 1)[0]
         self.assertIn("one coordinated feature delivery", instruction)
-        self.assertIn("\\n\\n", self.backend.split('SYSTEM_INSTRUCTION = """', 1)[1].split('"""', 1)[0]) if False else None
-        self.assertNotIn("\\\\n\\\\n", instruction)
+        self.assertNotIn(chr(92) + "n" + chr(92) + "n", instruction)
 
 if __name__ == "__main__":
     unittest.main()
