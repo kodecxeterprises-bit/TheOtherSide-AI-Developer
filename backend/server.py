@@ -914,7 +914,7 @@ def chat(request: ChatRequest):
                             raw = logs[0].read_bytes()[-65536:].decode("utf-8", errors="replace")
                             candidates = [line for line in raw.splitlines() if re.search(r"(?i)(error|warning|compile|kismet|blueprint|exception|fatal)", line)]
                             selected = candidates[-max_lines:]
-                            safe_lines = [re.sub(r"(?i)(api[_-]?key|token|secret|password)(\\s*[:=]\\s*)[^\\s,;]+", r"\\1\\2[REDACTED]", line)[:1000] for line in selected]
+                            safe_lines = [re.sub(r"(?i)(api[_-]?key|token|secret|password)(\s*[:=]\s*)[^\s,;]+", r"\1\2[REDACTED]", line)[:1000] for line in selected]
                             result = {"ok": True, "log_file": logs[0].name, "lines_returned": len(safe_lines), "diagnostics": safe_lines, "message": "Read-only filtered log excerpt. No project files were changed."}
                     elif call.name == "save_unreal_current_level":
                         if request.mode == "approval":
