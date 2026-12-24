@@ -6,7 +6,7 @@ import "./App.css";
 type Message = { role: "assistant" | "user"; text: string; created_at?: string };
 type Conversation = { id: string; title: string; updated_at: string };
 type BackendStatus = { ok: boolean; gemini_configured: boolean; project_configured: boolean; project_path: string | null; database?: string };
-type CharacterPipelineStatus = { ok: boolean; blender: { available: boolean; path: string | null }; makehuman: { available: boolean; path: string | null }; supported_inputs: string[]; supported_outputs: string[]; capabilities: string[]; limitations: string[] };
+type CharacterPipelineStatus = { ok: boolean; blender: { available: boolean; path: string | null; running?: boolean; pid?: number | null }; makehuman: { available: boolean; path: string | null; running?: boolean; pid?: number | null }; supported_inputs: string[]; supported_outputs: string[]; capabilities: string[]; limitations: string[] };
 type CharacterResult = { ok: boolean; output: string; output_bytes: number; rigged: boolean; report?: { objects?: Array<{ name: string; vertices: number; polygons: number; materials: number }>; armatures?: string[]; warnings?: string[] }; message: string };
 type UnrealStatus = { connected: boolean; editor_connected?: boolean; integration_connected?: boolean; integration_configured?: boolean; integration_message?: string; integration_plugin?: string | null; integration_version?: string | null; integration_capabilities?: string[]; pid: number | null; editor_path: string | null; project_path: string | null; message: string };
 const API = "http://127.0.0.1:8765";
@@ -145,14 +145,15 @@ export default function App() {
     } catch (error) { setCharacterMessage(error instanceof Error ? error.message : "Could not open the file picker."); }
   }
 
-  async function launchMakeHuman() {
+  async function launchCharacterTool(tool: "makehuman" | "blender") {
     setCharacterBusy(true);
     try {
-      const response = await fetch(`${API}/api/character-pipeline/launch-makehuman`, { method: "POST" });
+      const response = await fetch(`${API}/api/character-pipeline/launch-${tool}`, { method: "POST" });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "MakeHuman could not be launched.");
-      setCharacterMessage(data.message || "MakeHuman launched.");
-    } catch (error) { setCharacterMessage(error instanceof Error ? error.message : "MakeHuman could not be launched."); }
+      if (!response.ok) throw new Error(data.detail || tool + " could not be launched.");
+      setCharacterMessage(data.message || tool + " launch requested.");
+      await refreshCharacterStatus();
+    } catch (error) { setCharacterMessage(error instanceof Error ? error.message : tool + " could not be launched."); }
     finally { setCharacterBusy(false); }
   }
 
@@ -385,8 +386,8 @@ export default function App() {
         <section className="character-studio" id="character-studio">
           <div className="character-studio-heading"><div className="character-studio-icon"><UserRound size={19} /></div><div><strong>Character Studio</strong><span>Free-first human creation · Blender processing · Unreal-ready export</span></div><button type="button" className="studio-refresh" onClick={() => void refreshCharacterStatus()}>Refresh tools</button></div>
           <div className="character-tools-grid">
-            <div className={`character-tool ${characterStatus?.makehuman.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>MakeHuman</strong><small>{characterStatus?.makehuman.available ? "Detected · ready to launch" : "Not detected · optional install"}</small></div><button type="button" className="launch-editor-button secondary" onClick={() => void launchMakeHuman()} disabled={!backendOnline || !characterStatus?.makehuman.available || characterBusy}>Open MakeHuman</button></div>
-            <div className={`character-tool ${characterStatus?.blender.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>Blender</strong><small>{characterStatus?.blender.available ? "Detected · mesh processing ready" : "Not detected · required for processing"}</small></div><span className="tool-state">{characterStatus?.blender.available ? "Ready" : "Install"}</span></div>
+            <div className={`character-tool ${characterStatus?.makehuman.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>MakeHuman</strong><small>{characterStatus?.makehuman.running ? "Running · PID " + (characterStatus.makehuman.pid ?? "—") : characterStatus?.makehuman.available ? "Installed · ready to launch" : "Not detected · optional install"}</small></div><button type="button" className="launch-editor-button secondary" onClick={() => void launchCharacterTool("makehuman")} disabled={!backendOnline || !characterStatus?.makehuman.available || characterBusy || Boolean(characterStatus?.makehuman.running)}>{characterStatus?.makehuman.running ? "MakeHuman is open" : "Open MakeHuman"}</button></div>
+            <div className={`character-tool ${characterStatus?.blender.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>Blender</strong><small>{characterStatus?.blender.running ? "Running · PID " + (characterStatus.blender.pid ?? "—") : characterStatus?.blender.available ? "Installed · mesh processing ready" : "Not detected · required for processing"}</small></div><button type="button" className="launch-editor-button secondary" onClick={() => void launchCharacterTool("blender")} disabled={!backendOnline || !characterStatus?.blender.available || characterBusy || Boolean(characterStatus?.blender.running)}>{characterStatus?.blender.running ? "Blender is open" : "Open Blender"}</button></div>
           </div>
           <div className="character-workflow"><div className="character-workflow-title"><WandSparkles size={16} /><strong>Prepare a character mesh</strong></div><p>MakeHuman can create an adjustable human base. Export the character as FBX or GLB, then select it below for Blender normalization.</p>
             <div className="character-file-row"><input aria-label="Selected character mesh" value={characterFile} readOnly placeholder="Choose an FBX, GLB, OBJ, DAE, STL or PLY file" /><button type="button" className="launch-editor-button secondary" onClick={() => void chooseCharacterFile()}>Browse mesh…</button><select value={characterFormat} onChange={(event) => setCharacterFormat(event.target.value as "fbx" | "glb")} aria-label="Export format"><option value="fbx">FBX for Unreal</option><option value="glb">GLB</option></select><button type="button" className="launch-editor-button" onClick={() => void processCharacter()} disabled={!backendOnline || !characterStatus?.blender.available || !characterFile || characterBusy}>{characterBusy ? "Processing…" : "Process mesh"}</button></div>
