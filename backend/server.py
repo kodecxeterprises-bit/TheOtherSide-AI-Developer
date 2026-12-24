@@ -33,7 +33,7 @@ from agent.workspace import preview_project_file_change, apply_project_file_chan
 from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
-from character_pipeline import find_makehuman, pipeline_status, process_character_mesh
+from character_pipeline import makehuman_launch_command, pipeline_status, process_character_mesh
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.2.0")
 app.add_middleware(
@@ -450,11 +450,12 @@ def character_pipeline_status():
 
 @app.post("/api/character-pipeline/launch-makehuman")
 def launch_makehuman():
-    executable = find_makehuman()
-    if not executable:
-        raise HTTPException(status_code=503, detail="MakeHuman was not detected. Install MakeHuman or set THE_OTHER_SIDE_MAKEHUMAN to its executable.")
+    command = makehuman_launch_command()
+    if not command:
+        raise HTTPException(status_code=503, detail="MakeHuman was not detected. Install MakeHuman Community or set THE_OTHER_SIDE_MAKEHUMAN to its executable.")
+    executable, arguments = command
     try:
-        process = subprocess.Popen([str(executable)], cwd=str(executable.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process = subprocess.Popen([str(executable), *arguments], cwd=str(executable.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True, "pid": process.pid, "message": "MakeHuman launched. Create or adjust your base human there, then export an FBX or GLB file and process it in Character Studio."}
     except OSError as exc:
         raise HTTPException(status_code=503, detail=f"MakeHuman could not be launched: {exc}") from exc
