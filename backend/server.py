@@ -68,6 +68,8 @@ Validation is a required phase, not an optional final sentence: verify the live 
 Do not claim general asset import, animation authoring, gameplay
 testing, or packaged game builds unless dedicated tools actually perform and verify them. Prefer
 small reversible changes and solutions suitable for modest hardware.
+
+CHARACTER GENERATION ROUTING IS A REQUIRED SPECIAL CASE: When the user asks to create, generate, build, or design a 3D character, use the create_character tool to invoke the installed Blender-backed Character Studio pipeline. Do not route a pure character-mesh request into Unreal project inspection as a substitute, do not claim Blender or MakeHuman is unavailable without checking pipeline_status, and do not report a character as created until the tool returns an existing exported file path, non-zero byte count, and generation report. Preserve canonical Unreal Blueprints such as BP_Jayden; generation creates a separate external asset and must never overwrite the Blueprint. If the character request also asks for Unreal integration, generate and validate the exported asset first, then inspect Unreal import capabilities and state any unsupported import step honestly. Never describe a conceptual spec or Blueprint inspection as a generated 3D mesh.
 The game THE OTHER SIDE is a grounded story about friendship, survival, loyalty, betrayal, and
 consequences. Do not glorify gang activity.
 """
@@ -295,6 +297,18 @@ FUNCTION_DECLARATIONS = [
                 "scale": types.Schema(type=types.Type.OBJECT, properties={"x": types.Schema(type=types.Type.NUMBER), "y": types.Schema(type=types.Type.NUMBER), "z": types.Schema(type=types.Type.NUMBER)}),
             },
             required=["object_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="create_character",
+        description="Generate a real stylized 3D humanoid character asset from a natural-language brief. This invokes Gemini for a visual specification and the installed Blender background pipeline to create a mesh, basic deform armature, materials, and export an FBX or GLB under the Unreal project Saved/TheOtherSideAI/Characters folder. Use this for character creation requests instead of substituting Unreal primitive actors or only inspecting Blueprints. It creates a separate file and does not modify or replace existing Unreal assets such as BP_Jayden. Returns the exact output path, byte count, rig status, and generation report. This is a real file-generation action, not a preview.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "prompt": types.Schema(type=types.Type.STRING, description="Detailed character brief including identity, age-appropriate appearance, body type, hair, eyes, and clothing."),
+                "output_format": types.Schema(type=types.Type.STRING, description="Export format: fbx or glb. Defaults to fbx."),
+            },
+            required=["prompt"],
         ),
     ),
     types.FunctionDeclaration(
@@ -978,6 +992,10 @@ def chat(request: ChatRequest):
                         result = send_bridge_command(project_root(), "get_level_actors", args)
                     elif call.name == "inspect_unreal_asset":
                         result = send_bridge_command(project_root(), "inspect_asset", args)
+                    elif call.name == "create_character":
+                        # Character Studio writes a new exported asset under Saved; it does not alter Unreal assets.
+                        # Execute in either chat mode because this is a non-destructive, separately named output.
+                        result = create_character(CharacterCreateRequest(**args))
                     elif call.name == "write_project_file":
                         if request.mode == "approval":
                             result = preview_project_file_change(**args)
