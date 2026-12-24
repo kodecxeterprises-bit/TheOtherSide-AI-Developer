@@ -160,7 +160,8 @@ def create_character_from_spec(spec: dict[str, Any], output_format: str = "fbx")
     for key in ("skin_color", "hair_color", "eye_color", "shirt_color", "pants_color", "shoe_color"):
         if not re.fullmatch(r"#[0-9A-Fa-f]{6}", data[key]):
             data[key] = "#9B6548" if key == "skin_color" else "#211A18" if key in {"hair_color", "eye_color"} else "#334B70" if key == "shirt_color" else "#252936" if key == "pants_color" else "#17191E"
-    if data["hair_style"] not in {"short", "curly", "long", "buzz"}: data["hair_style"] = "short"script = r'''
+    if data["hair_style"] not in {"short", "curly", "long", "buzz"}: data["hair_style"] = "short"
+    script = r'''
 import bpy,json,sys,os,traceback
 spec=json.load(open(sys.argv[-3],encoding="utf-8")); out=sys.argv[-2]; report=sys.argv[-1]
 result={"ok":False,"rigged":False,"objects":[]}
