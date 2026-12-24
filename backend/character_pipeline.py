@@ -28,7 +28,12 @@ def find_blender() -> Path | None:
             local / "Programs/Blender Foundation",
             program_files / "Blender Foundation",
             program_files_x86 / "Blender Foundation",
+            Path("C:/Program Files/Blender Foundation"),
+            Path("C:/Program Files (x86)/Blender Foundation"),
         ]
+        # Explicitly include the reported Blender 5.3 install and search all
+        # version folders so a bundled backend does not depend on PATH.
+        candidates.append(Path("C:/Program Files/Blender Foundation/Blender 5.3/blender.exe"))
         for root in roots:
             if root.is_dir():
                 candidates.extend(root.glob("Blender */blender.exe"))
@@ -43,16 +48,32 @@ def find_blender() -> Path | None:
     return None
 
 
-def find_makehuman() -> Path | None:
-    """Find the installed MakeHuman Community app, including per-user installs."""
+def makehuman_launch_command() -> tuple[Path, list[str]] | None:
+    """Resolve MakeHuman's real Windows launcher, including its Python wrapper install."""
     configured = os.getenv("THE_OTHER_SIDE_MAKEHUMAN", "").strip()
-    candidates: list[Path] = [Path(configured)] if configured else []
+    candidates: list[tuple[Path, list[str]]] = []
+    if configured:
+        candidates.append((Path(configured), []))
     for command in ("makehuman", "makehuman-community"):
         found = shutil.which(command)
         if found:
-            candidates.append(Path(found))
+            candidates.append((Path(found), []))
+
     if os.name == "nt":
-        local = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local"))
+        home = Path.home()
+        local = Path(os.getenv("LOCALAPPDATA", home / "AppData/Local"))
+        # MakeHuman Community 1.3 installs as a bundled Python runtime plus
+        # mhstartwrapper.py; it does not provide a makehuman.exe.
+        install_roots = [
+            local / "makehuman-community",
+            home / "AppData/Local/makehuman-community",
+        ]
+        for root in install_roots:
+            pythonw = root / "Python" / "pythonw.exe"
+            wrapper = root / "mhstartwrapper.py"
+            if pythonw.is_file() and wrapper.is_file():
+                candidates.append((pythonw, [str(wrapper)]))
+
         program_files = Path(os.getenv("PROGRAMFILES", "C:/Program Files"))
         program_files_x86 = Path(os.getenv("PROGRAMFILES(X86)", "C:/Program Files (x86)"))
         roots = [
@@ -62,30 +83,38 @@ def find_makehuman() -> Path | None:
             program_files_x86 / "MakeHuman Community",
             local / "Programs/MakeHuman",
             local / "Programs/MakeHuman Community",
-            Path.home() / "AppData/Local/Programs/MakeHuman",
-            Path.home() / "AppData/Local/Programs/MakeHuman Community",
-            Path("C:/MakeHuman-App"),
         ]
         for root in roots:
             if root.is_dir():
-                for pattern in ("makehuman.exe", "makehuman-community.exe", "makehuman-community*.exe"):
-                    candidates.extend(root.glob(pattern))
-                    candidates.extend(root.glob(f"*/{pattern}"))
-    for candidate in candidates:
+                for pattern in ("makehuman.exe", "makehuman-community.exe"):
+                    candidates.extend((path, []) for path in root.glob(pattern))
+                    candidates.extend((path, []) for path in root.glob(f"*/{pattern}"))
+
+    for executable, arguments in candidates:
         try:
-            path = candidate.expanduser()
-            if path.is_file() and path.name.casefold() in {
-                "makehuman.exe", "makehuman-community.exe"
-            } or path.name.casefold().startswith("makehuman-community_"):
-                return path.resolve()
+            path = executable.expanduser()
+            if path.is_file() and (
+                path.name.casefold() in {"makehuman.exe", "makehuman-community.exe", "pythonw.exe"}
+            ):
+                if path.name.casefold() == "pythonw.exe" and (
+                    not arguments or not Path(arguments[0]).is_file()
+                ):
+                    continue
+                return path.resolve(), arguments
         except OSError:
             continue
     return None
 
 
+def find_makehuman() -> Path | None:
+    """Return the executable that launches the installed MakeHuman application."""
+    command = makehuman_launch_command()
+    return command[0] if command else None
+
 def pipeline_status() -> dict[str, Any]:
     blender = find_blender()
-    makehuman = find_makehuman()
+    makehuman_command = makehuman_launch_command()
+    makehuman = makehuman_command[0] if makehuman_command else None
     return {
         "ok": True,
         "blender": {"available": blender is not None, "path": str(blender) if blender else None},
