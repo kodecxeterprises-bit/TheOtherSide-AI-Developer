@@ -136,6 +136,98 @@ def pipeline_status() -> dict[str, Any]:
     }
 
 
+
+def create_character_from_spec(spec: dict[str, Any], output_format: str = "fbx") -> dict[str, Any]:
+    """Create a stylized, rigged humanoid starter asset with Blender."""
+    blender = find_blender()
+    if not blender:
+        raise RuntimeError("Blender was not detected.")
+    if output_format not in {"fbx", "glb"}:
+        raise ValueError("Output format must be fbx or glb.")
+    from agent.tools import project_root
+    folder = project_root() / "Saved" / "TheOtherSideAI" / "Characters"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = "".join(c for c in str(spec.get("name", "Character")) if c.isalnum() or c in "-_ ")[:48].strip().replace(" ", "_") or "Character"
+    output, report = folder / f"{name}.{output_format}", folder / f"{name}_report.json"
+    data = {k: str(spec.get(k, default))[:40] for k, default in {
+        "name": name, "skin_color": "#9B6548", "hair_color": "#211A18",
+        "shirt_color": "#334B70", "pants_color": "#252936", "shoe_color": "#17191E",
+        "body_type": "average"
+    }.items()}
+    script = r'''
+import bpy,json,sys,os,traceback
+spec=json.load(open(sys.argv[-3],encoding="utf-8")); out=sys.argv[-2]; report=sys.argv[-1]
+result={"ok":False,"rigged":False,"objects":[]}
+def mat(n,h):
+ m=bpy.data.materials.new(n); h=h.lstrip("#")
+ try: m.diffuse_color=tuple(int(h[i:i+2],16)/255 for i in (0,2,4))+(1,)
+ except: m.diffuse_color=(.4,.4,.4,1)
+ return m
+def bone(n,h,t,p=None):
+ b=rig.data.edit_bones.new(n); b.head=h; b.tail=t
+ if p: b.parent=rig.data.edit_bones[p]
+def part(n,loc,scale,m,bn):
+ bpy.ops.mesh.primitive_uv_sphere_add(segments=20,ring_count=12,location=loc)
+ o=bpy.context.object; o.name=n; o.scale=scale
+ bpy.ops.object.transform_apply(location=False,rotation=False,scale=True); o.data.materials.append(m)
+ g=o.vertex_groups.new(name=bn); g.add(list(range(len(o.data.vertices))),1,'REPLACE')
+ mod=o.modifiers.new("CharacterRig","ARMATURE"); mod.object=rig; o.parent=rig
+ result["objects"].append(n)
+try:
+ bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
+ skin=mat("Skin",spec["skin_color"]); hair=mat("Hair",spec["hair_color"])
+ top=mat("Top",spec["shirt_color"]); bottom=mat("Bottom",spec["pants_color"]); shoe=mat("Shoes",spec["shoe_color"])
+ bpy.ops.object.armature_add(enter_editmode=True); rig=bpy.context.object; rig.name="Rig_"+spec["name"]
+ for b in list(rig.data.edit_bones): rig.data.edit_bones.remove(b)
+ bone("root",(0,0,.9),(0,0,1)); bone("pelvis",(0,0,.95),(0,0,1.18),"root")
+ bone("spine",(0,0,1.18),(0,0,1.48),"pelvis"); bone("chest",(0,0,1.48),(0,0,1.72),"spine")
+ bone("neck",(0,0,1.72),(0,0,1.88),"chest"); bone("head",(0,0,1.88),(0,0,2.15),"neck")
+ for s,x in (("L",1),("R",-1)):
+  bone("upper_arm."+s,(x*.18,0,1.65),(x*.43,0,1.42),"chest")
+  bone("lower_arm."+s,(x*.43,0,1.42),(x*.57,0,1.17),"upper_arm."+s)
+  bone("hand."+s,(x*.57,0,1.17),(x*.6,0,1.08),"lower_arm."+s)
+  bone("thigh."+s,(x*.1,0,1.02),(x*.12,0,.58),"pelvis")
+  bone("calf."+s,(x*.12,0,.58),(x*.12,0,.15),"thigh."+s)
+  bone("foot."+s,(x*.12,0,.15),(x*.12,-.16,.08),"calf."+s)
+ bpy.ops.object.mode_set(mode="OBJECT"); rig.show_in_front=True
+ w=.29 if spec["body_type"] in ("athletic","broad") else .25
+ part("Torso",(0,0,1.52),(w,.15,.34),top,"chest")
+ part("Pelvis",(0,0,1.08),(.22,.14,.17),bottom,"pelvis")
+ part("Neck",(0,0,1.83),(.075,.075,.12),skin,"neck")
+ part("Head",(0,0,2.02),(.15,.14,.20),skin,"head")
+ part("HairCap",(0,0,2.16),(.155,.145,.075),hair,"head")
+ for s,x in (("L",1),("R",-1)):
+  part("Sleeve_"+s,(x*.30,0,1.53),(.105,.105,.22),top,"upper_arm."+s)
+  part("Forearm_"+s,(x*.50,0,1.29),(.075,.075,.18),skin,"lower_arm."+s)
+  part("Hand_"+s,(x*.60,0,1.12),(.065,.055,.09),skin,"hand."+s)
+  part("Thigh_"+s,(x*.12,0,.79),(.12,.13,.27),bottom,"thigh."+s)
+  part("Shin_"+s,(x*.12,0,.36),(.085,.09,.25),bottom,"calf."+s)
+  part("Shoe_"+s,(x*.12,-.07,.10),(.095,.17,.07),shoe,"foot."+s)
+ bpy.ops.object.select_all(action="DESELECT"); rig.select_set(True)
+ for o in bpy.context.scene.objects:
+  if o.type=="MESH": o.select_set(True)
+ bpy.context.view_layer.objects.active=rig
+ if out.lower().endswith(".fbx"): bpy.ops.export_scene.fbx(filepath=out,use_selection=True,object_types={"ARMATURE","MESH"},add_leaf_bones=False,bake_anim=False)
+ else: bpy.ops.export_scene.gltf(filepath=out,export_format="GLB",use_selection=True)
+ result.update(ok=os.path.isfile(out) and os.path.getsize(out)>0,rigged=True,armature=rig.name,output_bytes=os.path.getsize(out))
+except Exception as e: result["error"]=str(e); result["traceback"]=traceback.format_exc(limit=6)
+json.dump(result,open(report,"w",encoding="utf-8"),indent=2)
+if not result["ok"]: raise RuntimeError(result.get("error","Blender export failed"))
+'''
+    with tempfile.TemporaryDirectory(prefix="tos-character-") as temp:
+        py, js = Path(temp)/"create.py", Path(temp)/"spec.json"
+        py.write_text(script, encoding="utf-8"); js.write_text(json.dumps(data), encoding="utf-8")
+        run = subprocess.run([str(blender),"--background","--factory-startup","--python",str(py),"--",str(js),str(output),str(report)],capture_output=True,text=True,timeout=900,check=False,cwd=str(folder))
+    result = {}
+    if report.is_file():
+        try: result = json.loads(report.read_text(encoding="utf-8"))
+        except (OSError,ValueError): pass
+    if run.returncode or not result.get("ok") or not output.is_file():
+        raise RuntimeError("Blender character generation failed: "+str(result.get("error") or (run.stderr or run.stdout)[-3000:]))
+    return {"ok":True,"name":name,"output":str(output),"output_bytes":output.stat().st_size,"rigged":True,"report":result,
+            "message":"Stylized humanoid starter mesh exported with a basic deform skeleton. Review proportions and materials in Blender; this is not photorealistic or production animation-ready."}
+
+
 def process_character_mesh(source_path: str, output_format: str = "fbx") -> dict[str, Any]:
     blender = find_blender()
     if not blender:
