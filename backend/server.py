@@ -33,7 +33,7 @@ from agent.workspace import preview_project_file_change, apply_project_file_chan
 from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
-from character_pipeline import find_blender, makehuman_launch_command, pipeline_status, process_character_mesh
+from character_pipeline import find_blender, makehuman_launch_command, pipeline_status, process_character_mesh, create_character_from_spec
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.2.0")
 app.add_middleware(
@@ -399,6 +399,11 @@ class SettingsRequest(BaseModel):
     project_path: str = Field(min_length=1, max_length=1000)
 
 
+class CharacterCreateRequest(BaseModel):
+    prompt: str = Field(min_length=8, max_length=3000)
+    output_format: str = Field(default="fbx", pattern="^(fbx|glb)$")
+
+
 class CharacterMeshRequest(BaseModel):
     source_path: str = Field(min_length=1, max_length=2000)
     output_format: str = Field(default="fbx", pattern="^(fbx|glb)$")
@@ -506,6 +511,36 @@ def launch_blender():
         return {"ok": True, "pid": process.pid, "message": "Blender launched. You can create or edit your character there, then return to Character Studio to process the exported mesh."}
     except OSError as exc:
         raise HTTPException(status_code=503, detail=f"Blender could not be launched: {exc}") from exc
+
+
+
+
+@app.post("/api/character-pipeline/create")
+def create_character(request: CharacterCreateRequest):
+    """Gemini converts a text brief to a safe visual spec; Blender builds the starter asset."""
+    client = _client()
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    prompt = (
+        "Return only JSON with keys name, skin_color, hair_color, shirt_color, pants_color, "
+        "shoe_color, body_type. Colors must be #RRGGBB. body_type must be average, athletic, "
+        "broad, or slim. This describes an original stylized non-photorealistic humanoid. "
+        "Do not imitate copyrighted characters or real people. Brief: " + request.prompt
+    )
+    try:
+        response = client.models.generate_content(model=model, contents=prompt,
+            config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2))
+        spec = json.loads(response.text or "{}")
+        allowed = {"name","skin_color","hair_color","shirt_color","pants_color","shoe_color","body_type"}
+        spec = {k:v for k,v in spec.items() if k in allowed}
+        if not isinstance(spec.get("name"),str) or not spec["name"].strip(): spec["name"]="GeneratedCharacter"
+        if spec.get("body_type") not in {"average","athletic","broad","slim"}: spec["body_type"]="average"
+        return {"spec":spec, **create_character_from_spec(spec,request.output_format)}
+    except (ValueError,json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=502,detail=f"Gemini returned an invalid character spec: {exc}") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503,detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502,detail=f"Character creation failed: {exc}") from exc
 
 
 @app.post("/api/character-pipeline/process")
