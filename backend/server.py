@@ -521,16 +521,18 @@ def create_character(request: CharacterCreateRequest):
     client = _client()
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     prompt = (
-        "Return only JSON with keys name, skin_color, hair_color, shirt_color, pants_color, "
-        "shoe_color, body_type. Colors must be #RRGGBB. body_type must be average, athletic, "
-        "broad, or slim. This describes an original stylized non-photorealistic humanoid. "
-        "Do not imitate copyrighted characters or real people. Brief: " + request.prompt
+        "Return only JSON with keys name, skin_color, hair_color, eye_color, shirt_color, "
+        "pants_color, shoe_color, body_type, hair_style, outfit_style. Colors must be #RRGGBB. "
+        "body_type must be average, athletic, broad, or slim. hair_style must be short, curly, "
+        "long, or buzz. outfit_style must be casual, sport, formal, or streetwear. "
+        "Choose a coherent original design; do not imitate copyrighted characters or real people. "
+        "This is a stylized non-photorealistic humanoid. Brief: " + request.prompt
     )
     try:
         response = client.models.generate_content(model=model, contents=prompt,
             config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2))
         spec = json.loads(response.text or "{}")
-        allowed = {"name","skin_color","hair_color","shirt_color","pants_color","shoe_color","body_type"}
+        allowed = {"name","skin_color","hair_color","eye_color","shirt_color","pants_color","shoe_color","body_type","hair_style","outfit_style"}
         spec = {k:v for k,v in spec.items() if k in allowed}
         if not isinstance(spec.get("name"),str) or not spec["name"].strip(): spec["name"]="GeneratedCharacter"
         if spec.get("body_type") not in {"average","athletic","broad","slim"}: spec["body_type"]="average"
