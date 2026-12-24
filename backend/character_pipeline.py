@@ -154,8 +154,7 @@ def create_character_from_spec(spec: dict[str, Any], output_format: str = "fbx")
     data = {k: str(spec.get(k, default))[:40] for k, default in {
         "name": name, "skin_color": "#9B6548", "hair_color": "#211A18",
         "eye_color": "#35231B", "shirt_color": "#334B70", "pants_color": "#252936",
-        "shoe_color": "#17191E", "body_type": "average", "hair_style": "short",
-        "outfit_style": "casual"
+        "shoe_color": "#17191E", "body_type": "average", "hair_style": "short"
     }.items()}
     import re
     for key in ("skin_color", "hair_color", "eye_color", "shirt_color", "pants_color", "shoe_color"):
@@ -200,7 +199,7 @@ try:
   bone("calf."+s,(x*.12,0,.58),(x*.12,0,.15),"thigh."+s)
   bone("foot."+s,(x*.12,0,.15),(x*.12,-.16,.08),"calf."+s)
  bpy.ops.object.mode_set(mode="OBJECT"); rig.show_in_front=True
- w=.29 if spec["body_type"] in ("athletic","broad") else .25
+ w=.29 if spec["body_type"] in ("athletic","broad") else .21 if spec["body_type"]=="slim" else .25
  part("Torso",(0,0,1.52),(w,.15,.34),top,"chest")
  part("Pelvis",(0,0,1.08),(.22,.14,.17),bottom,"pelvis")
  part("Neck",(0,0,1.83),(.075,.075,.12),skin,"neck")
