@@ -113,15 +113,29 @@ export default function App() {
     void checkUnrealStatus();
     void refreshCharacterStatus();
     const unrealTimer = window.setInterval(() => void checkUnrealStatus(), 2000);
-    return () => { active = false; window.clearInterval(timer); window.clearInterval(unrealTimer); };
+    // The packaged backend can finish starting after the React shell. Keep the
+    // tool inventory fresh so an early failed request never leaves stale
+    // "Not detected" labels on screen.
+    const characterTimer = window.setInterval(() => void refreshCharacterStatus(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.clearInterval(unrealTimer);
+      window.clearInterval(characterTimer);
+    };
   }, []);
 
   async function refreshCharacterStatus() {
     try {
-      const response = await fetch(`${API}/api/character-pipeline/status`);
+      const response = await fetch(`${API}/api/character-pipeline/status`, { cache: "no-store" });
       if (!response.ok) throw new Error("Character pipeline status unavailable.");
-      setCharacterStatus(await response.json() as CharacterPipelineStatus);
-    } catch (error) { setCharacterMessage(error instanceof Error ? error.message : "Character pipeline status unavailable."); }
+      const data = await response.json() as CharacterPipelineStatus;
+      setCharacterStatus(data);
+      if (data.ok) setCharacterMessage("");
+    } catch (error) {
+      setCharacterStatus(null);
+      setCharacterMessage(error instanceof Error ? error.message : "Character pipeline status unavailable.");
+    }
   }
 
   async function chooseCharacterFile() {
