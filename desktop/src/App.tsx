@@ -7,6 +7,7 @@ type Message = { role: "assistant" | "user"; text: string; created_at?: string }
 type Conversation = { id: string; title: string; updated_at: string };
 type BackendStatus = { ok: boolean; gemini_configured: boolean; project_configured: boolean; project_path: string | null; database?: string };
 type CharacterPipelineStatus = { ok: boolean; blender: { available: boolean; path: string | null; running?: boolean; pid?: number | null }; makehuman: { available: boolean; path: string | null; running?: boolean; pid?: number | null }; supported_inputs: string[]; supported_outputs: string[]; capabilities: string[]; limitations: string[] };
+type CharacterCreateResult = { ok: boolean; name: string; output: string; output_bytes: number; rigged: boolean; message: string; spec?: Record<string,string> };
 type CharacterResult = { ok: boolean; output: string; output_bytes: number; rigged: boolean; report?: { objects?: Array<{ name: string; vertices: number; polygons: number; materials: number }>; armatures?: string[]; warnings?: string[] }; message: string };
 type UnrealStatus = { connected: boolean; editor_connected?: boolean; integration_connected?: boolean; integration_configured?: boolean; integration_message?: string; integration_plugin?: string | null; integration_version?: string | null; integration_capabilities?: string[]; pid: number | null; editor_path: string | null; project_path: string | null; message: string };
 const API = "http://127.0.0.1:8765";
@@ -40,6 +41,9 @@ export default function App() {
   const [characterBusy, setCharacterBusy] = useState(false);
   const [characterMessage, setCharacterMessage] = useState("");
   const [characterResult, setCharacterResult] = useState<CharacterResult | null>(null);
+  const [characterPrompt, setCharacterPrompt] = useState("");
+  const [creatingCharacter, setCreatingCharacter] = useState(false);
+  const [createdCharacter, setCreatedCharacter] = useState<CharacterCreateResult | null>(null);
 
   async function refreshConversations(preferredId?: string) {
     const response = await fetch(`${API}/api/conversations`);
@@ -155,6 +159,19 @@ export default function App() {
       await refreshCharacterStatus();
     } catch (error) { setCharacterMessage(error instanceof Error ? error.message : tool + " could not be launched."); }
     finally { setCharacterBusy(false); }
+  }
+
+  async function createCharacter() {
+    if (!characterPrompt.trim() || creatingCharacter) return;
+    setCreatingCharacter(true); setCreatedCharacter(null);
+    setCharacterMessage("Gemini is preparing the character spec; Blender is building the starter mesh…");
+    try {
+      const response = await fetch(API + "/api/character-pipeline/create", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({prompt:characterPrompt,output_format:characterFormat}) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Character creation failed.");
+      setCreatedCharacter(data as CharacterCreateResult); setCharacterMessage(data.message || "Character exported.");
+    } catch(error) { setCharacterMessage(error instanceof Error ? error.message : "Character creation failed."); }
+    finally { setCreatingCharacter(false); }
   }
 
   async function processCharacter() {
@@ -389,6 +406,7 @@ export default function App() {
             <div className={`character-tool ${characterStatus?.makehuman.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>MakeHuman</strong><small>{characterStatus?.makehuman.running ? "Running · PID " + (characterStatus.makehuman.pid ?? "—") : characterStatus?.makehuman.available ? "Installed · ready to launch" : "Not detected · optional install"}</small></div><button type="button" className="launch-editor-button secondary" onClick={() => void launchCharacterTool("makehuman")} disabled={!backendOnline || !characterStatus?.makehuman.available || characterBusy || Boolean(characterStatus?.makehuman.running)}>{characterStatus?.makehuman.running ? "MakeHuman is open" : "Open MakeHuman"}</button></div>
             <div className={`character-tool ${characterStatus?.blender.available ? "available" : ""}`}><span className="tool-indicator" /><div><strong>Blender</strong><small>{characterStatus?.blender.running ? "Running · PID " + (characterStatus.blender.pid ?? "—") : characterStatus?.blender.available ? "Installed · mesh processing ready" : "Not detected · required for processing"}</small></div><button type="button" className="launch-editor-button secondary" onClick={() => void launchCharacterTool("blender")} disabled={!backendOnline || !characterStatus?.blender.available || characterBusy || Boolean(characterStatus?.blender.running)}>{characterStatus?.blender.running ? "Blender is open" : "Open Blender"}</button></div>
           </div>
+          <div className="character-workflow"><div className="character-workflow-title"><WandSparkles size={16} /><strong>AI Character Creator</strong></div><p>Describe an original character. Gemini creates a visual specification and Blender builds a stylized humanoid starter mesh with a basic skeleton.</p><textarea className="character-prompt" value={characterPrompt} onChange={(event) => setCharacterPrompt(event.target.value)} placeholder="Example: An athletic young student with warm brown skin, short curly black hair, a forest-green hoodie, dark jeans and white sneakers." rows={3} /><div className="character-file-row"><button type="button" className="launch-editor-button" onClick={() => void createCharacter()} disabled={!backendOnline || !characterStatus?.blender.available || !characterPrompt.trim() || creatingCharacter}>{creatingCharacter ? "Creating…" : "Generate character"}</button></div>{createdCharacter && <div className="character-result"><div><CheckCircle2 size={16} /><strong>{createdCharacter.name} exported</strong><span>Basic skeleton included</span></div><code>{createdCharacter.output}</code><small>{createdCharacter.output_bytes.toLocaleString()} bytes · {createdCharacter.message}</small></div>}</div>
           <div className="character-workflow"><div className="character-workflow-title"><WandSparkles size={16} /><strong>Prepare a character mesh</strong></div><p>MakeHuman can create an adjustable human base. Export the character as FBX or GLB, then select it below for Blender normalization.</p>
             <div className="character-file-row"><input aria-label="Selected character mesh" value={characterFile} readOnly placeholder="Choose an FBX, GLB, OBJ, DAE, STL or PLY file" /><button type="button" className="launch-editor-button secondary" onClick={() => void chooseCharacterFile()}>Browse mesh…</button><select value={characterFormat} onChange={(event) => setCharacterFormat(event.target.value as "fbx" | "glb")} aria-label="Export format"><option value="fbx">FBX for Unreal</option><option value="glb">GLB</option></select><button type="button" className="launch-editor-button" onClick={() => void processCharacter()} disabled={!backendOnline || !characterStatus?.blender.available || !characterFile || characterBusy}>{characterBusy ? "Processing…" : "Process mesh"}</button></div>
             {characterMessage && <p className="character-feedback">{characterMessage}</p>}
