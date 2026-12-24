@@ -130,7 +130,7 @@ def pipeline_status() -> dict[str, Any]:
             "Export FBX or glTF files ready for the Unreal import workflow",
         ],
         "limitations": [
-            "Text prompts generate a stylized procedural starter humanoid, not a photorealistic or anatomically detailed character.",
+            "Text prompts generate a stylized procedural starter humanoid with simple facial details and selectable hair styles, not a photorealistic or anatomically detailed character.",
             "The generated starter skeleton uses rigid per-part weights; production skinning, facial rigging, retargeting, and animation authoring are not included. Existing armatures are preserved during mesh processing.",
             "The current Unreal bridge does not expose a verified skeletal-mesh import operation; export must be imported through Unreal Editor.",
             "MakeHuman is an optional external free tool and must be installed separately.",
@@ -153,9 +153,16 @@ def create_character_from_spec(spec: dict[str, Any], output_format: str = "fbx")
     output, report = folder / f"{name}.{output_format}", folder / f"{name}_report.json"
     data = {k: str(spec.get(k, default))[:40] for k, default in {
         "name": name, "skin_color": "#9B6548", "hair_color": "#211A18",
-        "shirt_color": "#334B70", "pants_color": "#252936", "shoe_color": "#17191E",
-        "body_type": "average"
+        "eye_color": "#35231B", "shirt_color": "#334B70", "pants_color": "#252936",
+        "shoe_color": "#17191E", "body_type": "average", "hair_style": "short",
+        "outfit_style": "casual"
     }.items()}
+    import re
+    for key in ("skin_color", "hair_color", "eye_color", "shirt_color", "pants_color", "shoe_color"):
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", data[key]):
+            data[key] = "#9B6548" if key == "skin_color" else "#211A18" if key in {"hair_color", "eye_color"} else "#334B70" if key == "shirt_color" else "#252936" if key == "pants_color" else "#17191E"
+    if data["hair_style"] not in {"short", "curly", "long", "buzz"}: data["hair_style"] = "short"
+    if data["outfit_style"] not in {"casual", "sport", "formal", "streetwear"}: data["outfit_style"] = "casual"
     script = r'''
 import bpy,json,sys,os,traceback
 spec=json.load(open(sys.argv[-3],encoding="utf-8")); out=sys.argv[-2]; report=sys.argv[-1]
@@ -178,6 +185,7 @@ def part(n,loc,scale,m,bn):
 try:
  bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
  skin=mat("Skin",spec["skin_color"]); hair=mat("Hair",spec["hair_color"])
+ eyes=mat("Eyes",spec["eye_color"]); mouth=mat("Mouth","#3B2024")
  top=mat("Top",spec["shirt_color"]); bottom=mat("Bottom",spec["pants_color"]); shoe=mat("Shoes",spec["shoe_color"])
  bpy.ops.object.armature_add(enter_editmode=True); rig=bpy.context.object; rig.name="Rig_"+spec["name"]
  for b in list(rig.data.edit_bones): rig.data.edit_bones.remove(b)
@@ -197,7 +205,24 @@ try:
  part("Pelvis",(0,0,1.08),(.22,.14,.17),bottom,"pelvis")
  part("Neck",(0,0,1.83),(.075,.075,.12),skin,"neck")
  part("Head",(0,0,2.02),(.15,.14,.20),skin,"head")
- part("HairCap",(0,0,2.16),(.155,.145,.075),hair,"head")
+ # Facial details face toward -Y and follow the head bone.
+ part("Eye_L",(-.055,-.128,2.055),(.022,.014,.025),eyes,"head")
+ part("Eye_R",(.055,-.128,2.055),(.022,.014,.025),eyes,"head")
+ part("Nose",(0,-.145,2.005),(.025,.028,.045),skin,"head")
+ part("Mouth",(0,-.132,1.955),(.035,.012,.012),mouth,"head")
+ hair_style=spec.get("hair_style","short")
+ if hair_style=="long":
+  part("Hair_Back",(0,.105,2.00),(.145,.075,.22),hair,"head")
+  part("Hair_Front",(0,-.075,2.145),(.15,.085,.06),hair,"head")
+ elif hair_style=="curly":
+  part("HairCap",(0,0,2.16),(.16,.15,.09),hair,"head")
+  for i in range(7):
+   x=((i%3)-1)*.09; y=((i//3)-1)*.055
+   part("Curl_"+str(i),(x,y-.015,2.205+(.01 if i%2 else 0)),(.045,.045,.045),hair,"head")
+ elif hair_style=="buzz":
+  part("HairCap",(0,0,2.145),(.151,.143,.035),hair,"head")
+ else:
+  part("HairCap",(0,0,2.16),(.155,.145,.075),hair,"head")
  for s,x in (("L",1),("R",-1)):
   part("Sleeve_"+s,(x*.30,0,1.53),(.105,.105,.22),top,"upper_arm."+s)
   part("Forearm_"+s,(x*.50,0,1.29),(.075,.075,.18),skin,"lower_arm."+s)
