@@ -123,13 +123,15 @@ def pipeline_status() -> dict[str, Any]:
         "supported_outputs": sorted(SUPPORTED_OUTPUTS),
         "capabilities": [
             "Detect local Blender installation",
+            "Generate stylized humanoid starter meshes from Gemini-authored visual specifications",
+            "Create a basic humanoid deform skeleton with rigid per-part vertex weights",
             "Validate and normalize externally generated or MakeHuman character meshes",
             "Preserve and detect existing skeletal armatures during mesh processing",
             "Export FBX or glTF files ready for the Unreal import workflow",
         ],
         "limitations": [
-            "This free-first stage does not invent a realistic human mesh from text.",
-            "Automatic skeletal rig creation, skin-weight generation, and animation authoring are not included; existing armatures are preserved.",
+            "Text prompts generate a stylized procedural starter humanoid, not a photorealistic or anatomically detailed character.",
+            "The generated starter skeleton uses rigid per-part weights; production skinning, facial rigging, retargeting, and animation authoring are not included. Existing armatures are preserved during mesh processing.",
             "The current Unreal bridge does not expose a verified skeletal-mesh import operation; export must be imported through Unreal Editor.",
             "MakeHuman is an optional external free tool and must be installed separately.",
         ],
