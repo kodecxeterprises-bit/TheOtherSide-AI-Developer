@@ -15,3 +15,5 @@
 
 /* Sidebar navigation and section landing behavior */
 .nav-item{width:100%;cursor:pointer;transition:background .15s ease,color .15s ease}.nav-item:hover{background:#1b2433;color:#e9edfa}.nav-item:focus-visible{outline:2px solid #8b7aff;outline-offset:2px}#project-setup,#unreal-tools,#character-studio,#workspace-chat{scroll-margin-top:24px}
+
+.character-prompt{display:block;box-sizing:border-box;width:100%;min-height:76px;margin:8px 0 10px;padding:11px;resize:vertical;background:#090e16;border:1px solid #303c50;border-radius:8px;color:#e7edf8;font:inherit;font-size:11px;line-height:1.6;outline:none}.character-prompt:focus{border-color:#7864ed}
