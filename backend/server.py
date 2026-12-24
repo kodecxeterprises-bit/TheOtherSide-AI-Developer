@@ -443,9 +443,38 @@ def status():
     }
 
 
+def _character_app_process(app_name: str) -> dict[str, Any]:
+    """Find an already-running character tool without matching unrelated processes."""
+    blender_path = find_blender()
+    makehuman_command = makehuman_launch_command()
+    makehuman_executable = makehuman_command[0] if makehuman_command else None
+    wrapper = makehuman_command[1][0] if makehuman_command and makehuman_command[1] else None
+    expected = (str(blender_path).casefold() if app_name == "blender" and blender_path
+                else str(makehuman_executable).casefold() if makehuman_executable else "")
+    expected_wrapper = str(wrapper).casefold() if wrapper else ""
+    for process in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
+        try:
+            info = process.info
+            exe = str(info.get("exe") or "").casefold()
+            name = str(info.get("name") or "").casefold()
+            cmdline = [str(part).casefold() for part in (info.get("cmdline") or [])]
+            if app_name == "blender":
+                matched = bool(expected and (exe == expected or name == "blender.exe"))
+            else:
+                matched = bool(expected and exe == expected) or bool(expected_wrapper and expected_wrapper in cmdline)
+            if matched:
+                return {"running": True, "pid": info.get("pid")}
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    return {"running": False, "pid": None}
+
+
 @app.get("/api/character-pipeline/status")
 def character_pipeline_status():
-    return pipeline_status()
+    data = pipeline_status()
+    data["blender"].update(_character_app_process("blender"))
+    data["makehuman"].update(_character_app_process("makehuman"))
+    return data
 
 
 @app.post("/api/character-pipeline/launch-makehuman")
@@ -453,12 +482,30 @@ def launch_makehuman():
     command = makehuman_launch_command()
     if not command:
         raise HTTPException(status_code=503, detail="MakeHuman was not detected. Install MakeHuman Community or set THE_OTHER_SIDE_MAKEHUMAN to its executable.")
+    running = _character_app_process("makehuman")
+    if running["running"]:
+        return {"ok": True, "already_running": True, "pid": running["pid"], "message": "MakeHuman is already open."}
     executable, arguments = command
     try:
         process = subprocess.Popen([str(executable), *arguments], cwd=str(executable.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True, "pid": process.pid, "message": "MakeHuman launched. Create or adjust your base human there, then export an FBX or GLB file and process it in Character Studio."}
     except OSError as exc:
         raise HTTPException(status_code=503, detail=f"MakeHuman could not be launched: {exc}") from exc
+
+
+@app.post("/api/character-pipeline/launch-blender")
+def launch_blender():
+    blender = find_blender()
+    if not blender:
+        raise HTTPException(status_code=503, detail="Blender was not detected. Install Blender or configure THE_OTHER_SIDE_BLENDER.")
+    running = _character_app_process("blender")
+    if running["running"]:
+        return {"ok": True, "already_running": True, "pid": running["pid"], "message": "Blender is already open."}
+    try:
+        process = subprocess.Popen([str(blender)], cwd=str(blender.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        return {"ok": True, "pid": process.pid, "message": "Blender launched. You can create or edit your character there, then return to Character Studio to process the exported mesh."}
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail=f"Blender could not be launched: {exc}") from exc
 
 
 @app.post("/api/character-pipeline/process")
