@@ -33,7 +33,7 @@ from agent.workspace import preview_project_file_change, apply_project_file_chan
 from unreal_build import build_unreal_plugin
 from unreal_bridge import configure_bridge, check_bridge, send_bridge_command
 from mcp_client import MCPConfigurationError, list_tools as list_mcp_tools, call_tool as call_mcp_tool
-from character_pipeline import makehuman_launch_command, pipeline_status, process_character_mesh
+from character_pipeline import find_blender, makehuman_launch_command, pipeline_status, process_character_mesh
 
 app = FastAPI(title="THE OTHER SIDE AI DEVELOPER", version="1.2.0")
 app.add_middleware(
