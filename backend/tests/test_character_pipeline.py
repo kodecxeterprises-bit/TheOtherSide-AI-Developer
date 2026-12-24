@@ -9,9 +9,10 @@ class CharacterPipelineTests(unittest.TestCase):
         self.assertTrue(status["ok"])
         self.assertIn(".fbx", status["supported_inputs"])
         self.assertIn(".glb", status["supported_outputs"])
-        self.assertTrue(any("does not invent" in item for item in status["limitations"]))
+        self.assertTrue(any("stylized procedural starter" in item for item in status["limitations"]))
+        self.assertTrue(any("starter meshes" in item for item in status["capabilities"]))
         self.assertTrue(any("armature" in item.lower() for item in status["capabilities"]))
-        self.assertTrue(any("skin-weight" in item.lower() for item in status["limitations"]))
+        self.assertTrue(any("production skinning" in item.lower() for item in status["limitations"]))
 
 
 if __name__ == "__main__":
