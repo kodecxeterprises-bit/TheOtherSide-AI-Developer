@@ -46,6 +46,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "AssetImportTask.h"
+#include "Factories/FbxImportUI.h"
+#include "Engine/SkeletalMesh.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTheOtherSideAI, Log, All);
 
@@ -217,6 +222,78 @@ namespace
 
 
 
+
+    TSharedPtr<FJsonObject> ImportSkeletalAsset(const TSharedPtr<FJsonObject>& Payload)
+    {
+        FString SourcePath, DestinationPath, AssetName;
+        if (!Payload.IsValid() ||
+            !Payload->TryGetStringField(TEXT("source_path"), SourcePath) ||
+            !Payload->TryGetStringField(TEXT("destination_path"), DestinationPath))
+            return MakeError(TEXT("source_path and destination_path are required."));
+        Payload->TryGetStringField(TEXT("asset_name"), AssetName);
+        SourcePath = FPaths::ConvertRelativePathToFull(SourcePath);
+        if (!FPaths::FileExists(SourcePath))
+            return MakeError(TEXT("The source FBX file does not exist on the Unreal machine."));
+        if (!SourcePath.EndsWith(TEXT(".fbx"), ESearchCase::IgnoreCase))
+            return MakeError(TEXT("Only FBX skeletal mesh imports are supported."));
+        if (!DestinationPath.StartsWith(TEXT("/Game/")) || DestinationPath.Contains(TEXT("..")))
+            return MakeError(TEXT("destination_path must be a safe project content path beginning with /Game/."));
+        if (AssetName.IsEmpty()) AssetName = FPaths::GetBaseFilename(SourcePath);
+        if (AssetName.Contains(TEXT("/")) || AssetName.Contains(TEXT("\\\\")) || AssetName.Contains(TEXT("..")))
+            return MakeError(TEXT("asset_name must be a simple asset name."));
+        const FString PackageName = DestinationPath / AssetName;
+        if (FPackageName::DoesPackageExist(PackageName))
+            return MakeError(TEXT("An asset with this name already exists. Choose a new name; existing assets are never replaced."));
+
+        FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+        UAssetImportTask* Task = NewObject<UAssetImportTask>();
+        if (!Task) return MakeError(TEXT("Could not allocate an Unreal asset import task."));
+        Task->Filename = SourcePath;
+        Task->DestinationPath = DestinationPath;
+        Task->DestinationName = AssetName;
+        Task->bAutomated = true;
+        Task->bReplaceExisting = false;
+        Task->bSave = true;
+
+        UFbxImportUI* Options = NewObject<UFbxImportUI>();
+        Options->bImportMesh = true;
+        Options->bImportAsSkeletal = true;
+        Options->bImportMaterials = false;
+        Options->bImportTextures = false;
+        Options->bCreatePhysicsAsset = true;
+        Task->Options = Options;
+
+        TArray<UAssetImportTask*> Tasks;
+        Tasks.Add(Task);
+        AssetToolsModule.Get().ImportAssetTasks(Tasks);
+
+        const TArray<FString> ImportedPaths = Task->GetImportedObjectPaths();
+        FString SkeletalMeshPath;
+        for (const FString& ImportedPath : ImportedPaths)
+        {
+            UObject* ImportedObject = LoadObject<UObject>(nullptr, *ImportedPath);
+            if (ImportedObject && ImportedObject->IsA<USkeletalMesh>())
+            {
+                SkeletalMeshPath = ImportedPath;
+                break;
+            }
+        }
+        if (SkeletalMeshPath.IsEmpty())
+            return MakeError(TEXT("Import produced no SkeletalMesh. Inspect the Unreal Output Log for FBX importer errors."));
+
+        TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+        Result->SetBoolField(TEXT("ok"), true);
+        Result->SetStringField(TEXT("skeletal_mesh"), SkeletalMeshPath);
+        Result->SetStringField(TEXT("destination_path"), DestinationPath);
+        Result->SetStringField(TEXT("asset_name"), AssetName);
+        Result->SetBoolField(TEXT("replace_existing"), false);
+        TArray<TSharedPtr<FJsonValue>> ImportedValues;
+        for (const FString& ImportedPath : ImportedPaths)
+            ImportedValues.Add(MakeShared<FJsonValueString>(ImportedPath));
+        Result->SetArrayField(TEXT("imported_assets"), ImportedValues);
+        Result->SetStringField(TEXT("message"), TEXT("FBX imported through Unreal AssetTools without replacing existing assets."));
+        return Result;
+    }
 
     UEdGraph* FindBlueprintGraph(UBlueprint* Blueprint, const FString& GraphName)
     {
@@ -1122,10 +1199,11 @@ namespace
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_function_parameter")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("add_blueprint_component")));
                             Capabilities.Add(MakeShared<FJsonValueString>(TEXT("compile_blueprint")));
+                            Capabilities.Add(MakeShared<FJsonValueString>(TEXT("import_skeletal_asset")));
                             Ping->SetArrayField(TEXT("capabilities"), Capabilities);
                             Response = SerializeJson(Ping) + TEXT("\n");
                         }
-                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins") || Command == TEXT("add_blueprint_event_node") || Command == TEXT("add_blueprint_variable_node") || Command == TEXT("add_blueprint_function_parameter") || Command == TEXT("add_blueprint_component") || Command == TEXT("compile_blueprint"))
+                        else if (Command == TEXT("get_project_info") || Command == TEXT("list_assets") || Command == TEXT("get_level_actors") || Command == TEXT("inspect_asset") || Command == TEXT("spawn_actor") || Command == TEXT("set_actor_transform") || Command == TEXT("inspect_blueprint") || Command == TEXT("save_current_level") || Command == TEXT("add_blueprint_variable") || Command == TEXT("create_blueprint_asset") || Command == TEXT("create_blueprint_function") || Command == TEXT("add_blueprint_call_function_node") || Command == TEXT("connect_blueprint_pins") || Command == TEXT("add_blueprint_event_node") || Command == TEXT("add_blueprint_variable_node") || Command == TEXT("add_blueprint_function_parameter") || Command == TEXT("add_blueprint_component") || Command == TEXT("compile_blueprint") || Command == TEXT("import_skeletal_asset"))
                         {
                             TSharedPtr<FJsonObject> CommandResult;
                             FEvent* Completed = FPlatformProcess::GetSynchEventFromPool(true);
@@ -1148,6 +1226,7 @@ namespace
                                 else if (Command == TEXT("add_blueprint_variable_node")) CommandResult = AddBlueprintVariableNode(Payload);
                                 else if (Command == TEXT("add_blueprint_function_parameter")) CommandResult = AddBlueprintFunctionParameter(Payload);
                                 else if (Command == TEXT("add_blueprint_component")) CommandResult = AddBlueprintComponent(Payload);
+                                else if (Command == TEXT("import_skeletal_asset")) CommandResult = ImportSkeletalAsset(Payload);
                                 else CommandResult = CompileBlueprintWithDiagnostics(Payload);
                                 Completed->Trigger();
                             });
