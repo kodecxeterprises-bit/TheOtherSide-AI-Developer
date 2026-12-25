@@ -50,7 +50,6 @@ if not master:
     unreal.MaterialEditingLibrary.connect_material_property(
         rough, "", unreal.MaterialProperty.MP_ROUGHNESS
     )
-    unreal.MaterialEditingLibrary.recompile称 if False else None
     unreal.MaterialEditingLibrary.recompile_material(master)
     unreal.EditorAssetLibrary.save_loaded_asset(master)
 
