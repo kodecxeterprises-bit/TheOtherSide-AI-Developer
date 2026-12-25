@@ -128,12 +128,13 @@ def pipeline_status() -> dict[str, Any]:
             "Validate and normalize externally generated or MakeHuman character meshes",
             "Preserve and detect existing skeletal armatures during mesh processing",
             "Export FBX or glTF with explicit Principled BSDF PBR material definitions",
+            "Generate a companion Unreal Editor Python import script and material manifest for FBX exports",
             "Validate generated material nodes, base colors, roughness values, mesh counts, and material slots",
         ],
         "limitations": [
             "Text prompts generate a stylized procedural starter humanoid with simple facial details and selectable hair styles, not a photorealistic or anatomically detailed character.",
             "Generated body parts remain separate mesh islands under one armature; the current generator does not create a watertight continuous human surface.",
-            "FBX carries authored material color/roughness data, but Unreal may still require a project master material for consistent PBR rendering; no verified live Unreal material-graph creation is available in this pipeline.",
+            "FBX exports include a companion Unreal Editor Python script that creates a project-owned Base Color/Roughness master material and matching material instances; the script must be run inside Unreal Editor and is not executed by the desktop backend.",
             "The generated starter skeleton uses rigid per-part weights; production skinning, facial rigging, retargeting, and animation authoring are not included. Existing armatures are preserved during mesh processing.",
             "The current Unreal bridge does not expose a verified skeletal-mesh import operation; export must be imported through Unreal Editor.",
             "MakeHuman is an optional external free tool and must be installed separately.",
@@ -276,7 +277,12 @@ if not result["ok"]: raise RuntimeError(result.get("error","Blender export faile
         except (OSError,ValueError): pass
     if run.returncode or not result.get("ok") or not output.is_file():
         raise RuntimeError("Blender character generation failed: "+str(result.get("error") or (run.stderr or run.stdout)[-3000:]))
+    unreal_bundle = None
+    if output_format == "fbx":
+        from unreal_character_import import write_unreal_import_bundle
+        unreal_bundle = write_unreal_import_bundle(output, data, folder)
     return {"ok":True,"name":name,"output":str(output),"output_bytes":output.stat().st_size,"rigged":True,"report":result,
+            "unreal_import_bundle":unreal_bundle,
             "materials_validated":bool(result.get("material_validation")) and all(item.get("uses_nodes") and item.get("base_color") for item in result["material_validation"]),
             "mesh_count":result.get("mesh_count",0),"material_slots":result.get("material_slot_names",[]),
             "message":"Stylized humanoid starter mesh exported with explicit Principled BSDF materials and a basic deform skeleton. Mesh parts remain separate islands; production skinning, continuous topology, facial rigging and animation authoring are not included."}
