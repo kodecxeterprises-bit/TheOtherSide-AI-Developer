@@ -127,10 +127,13 @@ def pipeline_status() -> dict[str, Any]:
             "Create a basic humanoid deform skeleton with rigid per-part vertex weights",
             "Validate and normalize externally generated or MakeHuman character meshes",
             "Preserve and detect existing skeletal armatures during mesh processing",
-            "Export FBX or glTF files ready for the Unreal import workflow",
+            "Export FBX or glTF with explicit Principled BSDF PBR material definitions",
+            "Validate generated material nodes, base colors, roughness values, mesh counts, and material slots",
         ],
         "limitations": [
             "Text prompts generate a stylized procedural starter humanoid with simple facial details and selectable hair styles, not a photorealistic or anatomically detailed character.",
+            "Generated body parts remain separate mesh islands under one armature; the current generator does not create a watertight continuous human surface.",
+            "FBX carries authored material color/roughness data, but Unreal may still require a project master material for consistent PBR rendering; no verified live Unreal material-graph creation is available in this pipeline.",
             "The generated starter skeleton uses rigid per-part weights; production skinning, facial rigging, retargeting, and animation authoring are not included. Existing armatures are preserved during mesh processing.",
             "The current Unreal bridge does not expose a verified skeletal-mesh import operation; export must be imported through Unreal Editor.",
             "MakeHuman is an optional external free tool and must be installed separately.",
@@ -150,7 +153,13 @@ def create_character_from_spec(spec: dict[str, Any], output_format: str = "fbx")
     folder = project_root() / "Saved" / "TheOtherSideAI" / "Characters"
     folder.mkdir(parents=True, exist_ok=True)
     name = "".join(c for c in str(spec.get("name", "Character")) if c.isalnum() or c in "-_ ")[:48].strip().replace(" ", "_") or "Character"
-    output, report = folder / f"{name}.{output_format}", folder / f"{name}_report.json"
+    output = folder / f"{name}.{output_format}"
+    # Never overwrite a previous character export; preserve earlier iterations for comparison.
+    version = 2
+    while output.exists():
+        output = folder / f"{name}_{version}.{output_format}"
+        version += 1
+    report = output.with_name(output.stem + "_report.json")
     data = {k: str(spec.get(k, default))[:40] for k, default in {
         "name": name, "skin_color": "#9B6548", "hair_color": "#211A18",
         "eye_color": "#35231B", "shirt_color": "#334B70", "pants_color": "#252936",
@@ -165,10 +174,21 @@ def create_character_from_spec(spec: dict[str, Any], output_format: str = "fbx")
 import bpy,json,sys,os,traceback
 spec=json.load(open(sys.argv[-3],encoding="utf-8")); out=sys.argv[-2]; report=sys.argv[-1]
 result={"ok":False,"rigged":False,"objects":[]}
-def mat(n,h):
+def mat(n,h,roughness=0.78):
  m=bpy.data.materials.new(n); h=h.lstrip("#")
- try: m.diffuse_color=tuple(int(h[i:i+2],16)/255 for i in (0,2,4))+(1,)
- except: m.diffuse_color=(.4,.4,.4,1)
+ try: color=tuple(int(h[i:i+2],16)/255 for i in (0,2,4))+(1,)
+ except: color=(.4,.4,.4,1)
+ m.diffuse_color=color
+ m.use_nodes=True
+ nodes=m.node_tree.nodes
+ bsdf=nodes.get("Principled BSDF")
+ if bsdf is None: bsdf=nodes.new("ShaderNodeBsdfPrincipled")
+ output=nodes.get("Material Output")
+ if output is None: output=nodes.new("ShaderNodeOutputMaterial")
+ m.node_tree.links.new(bsdf.outputs["BSDF"],output.inputs["Surface"])
+ bsdf.inputs["Base Color"].default_value=color
+ bsdf.inputs["Roughness"].default_value=roughness
+ if "Metallic" in bsdf.inputs: bsdf.inputs["Metallic"].default_value=0.0
  return m
 def bone(n,h,t,p=None):
  b=rig.data.edit_bones.new(n); b.head=h; b.tail=t
@@ -182,9 +202,10 @@ def part(n,loc,scale,m,bn):
  result["objects"].append(n)
 try:
  bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
- skin=mat("Skin",spec["skin_color"]); hair=mat("Hair",spec["hair_color"])
- eyes=mat("Eyes",spec["eye_color"]); mouth=mat("Mouth","#3B2024")
- top=mat("Top",spec["shirt_color"]); bottom=mat("Bottom",spec["pants_color"]); shoe=mat("Shoes",spec["shoe_color"])
+ skin=mat("Skin",spec["skin_color"],0.62); hair=mat("Hair",spec["hair_color"],0.88)
+ eyes=mat("Eyes",spec["eye_color"],0.28); mouth=mat("Mouth","#3B2024",0.7)
+ top=mat("Top",spec["shirt_color"],0.9); bottom=mat("Bottom",spec["pants_color"],0.82); shoe=mat("Shoes",spec["shoe_color"],0.58)
+ materials=[skin,hair,eyes,mouth,top,bottom,shoe]
  bpy.ops.object.armature_add(enter_editmode=True); rig=bpy.context.object; rig.name="Rig_"+spec["name"]
  for b in list(rig.data.edit_bones): rig.data.edit_bones.remove(b)
  bone("root",(0,0,.9),(0,0,1)); bone("pelvis",(0,0,.95),(0,0,1.18),"root")
@@ -232,9 +253,15 @@ try:
  for o in bpy.context.scene.objects:
   if o.type=="MESH": o.select_set(True)
  bpy.context.view_layer.objects.active=rig
- if out.lower().endswith(".fbx"): bpy.ops.export_scene.fbx(filepath=out,use_selection=True,object_types={"ARMATURE","MESH"},add_leaf_bones=False,bake_anim=False)
- else: bpy.ops.export_scene.gltf(filepath=out,export_format="GLB",use_selection=True)
- result.update(ok=os.path.isfile(out) and os.path.getsize(out)>0,rigged=True,armature=rig.name,output_bytes=os.path.getsize(out))
+ if out.lower().endswith(".fbx"):
+  bpy.ops.export_scene.fbx(filepath=out,use_selection=True,object_types={"ARMATURE","MESH"},add_leaf_bones=False,bake_anim=False,path_mode="COPY",embed_textures=True)
+ else:
+  bpy.ops.export_scene.gltf(filepath=out,export_format="GLB",use_selection=True,export_materials="EXPORT")
+ result.update(ok=os.path.isfile(out) and os.path.getsize(out)>0,rigged=True,armature=rig.name,output_bytes=os.path.getsize(out),
+  material_validation=[{"name":m.name,"uses_nodes":m.use_nodes,"base_color":list(m.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value) if m.use_nodes and m.node_tree.nodes.get("Principled BSDF") else None} for m in materials],
+  mesh_count=len([o for o in bpy.context.scene.objects if o.type=="MESH"]),
+  material_slot_names=sorted({m.name for o in bpy.context.scene.objects if o.type=="MESH" for m in o.data.materials if m}),
+  export_notes=["Principled BSDF Base Color and Roughness are explicitly authored.","FBX material data is exported with embedded texture option enabled; Unreal may still require a project master material for consistent PBR shading.","Procedural starter parts remain separate mesh islands under one armature; this is not a watertight continuous human surface."])
 except Exception as e: result["error"]=str(e); result["traceback"]=traceback.format_exc(limit=6)
 json.dump(result,open(report,"w",encoding="utf-8"),indent=2)
 if not result["ok"]: raise RuntimeError(result.get("error","Blender export failed"))
@@ -250,7 +277,9 @@ if not result["ok"]: raise RuntimeError(result.get("error","Blender export faile
     if run.returncode or not result.get("ok") or not output.is_file():
         raise RuntimeError("Blender character generation failed: "+str(result.get("error") or (run.stderr or run.stdout)[-3000:]))
     return {"ok":True,"name":name,"output":str(output),"output_bytes":output.stat().st_size,"rigged":True,"report":result,
-            "message":"Stylized humanoid starter mesh exported with a basic deform skeleton. Review proportions and materials in Blender; this is not photorealistic or production animation-ready."}
+            "materials_validated":bool(result.get("material_validation")) and all(item.get("uses_nodes") and item.get("base_color") for item in result["material_validation"]),
+            "mesh_count":result.get("mesh_count",0),"material_slots":result.get("material_slot_names",[]),
+            "message":"Stylized humanoid starter mesh exported with explicit Principled BSDF materials and a basic deform skeleton. Mesh parts remain separate islands; production skinning, continuous topology, facial rigging and animation authoring are not included."}
 
 
 def process_character_mesh(source_path: str, output_format: str = "fbx") -> dict[str, Any]:
