@@ -126,6 +126,19 @@ FUNCTION_DECLARATIONS = [
         ),
     ),
     types.FunctionDeclaration(
+        name="import_skeletal_asset",
+        description="Import a local FBX file as a new Skeletal Mesh asset into a /Game/ content folder in the connected Unreal Editor. Requires source_path (absolute path on the computer running Unreal) and destination_path; asset_name is optional. This creates new assets and never replaces existing assets. Approval mode previews only; autonomous mode executes.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "source_path": types.Schema(type=types.Type.STRING, description="Absolute path to an existing .fbx file accessible to the Unreal Editor machine."),
+                "destination_path": types.Schema(type=types.Type.STRING, description="Destination content folder beginning with /Game/, for example /Game/Characters/Jayden_2."),
+                "asset_name": types.Schema(type=types.Type.STRING, description="Optional new asset name. Must be a simple name; existing assets are never replaced."),
+            },
+            required=["source_path", "destination_path"],
+        ),
+    ),
+    types.FunctionDeclaration(
         name="add_blueprint_call_function_node",
         description="Add a call-function node to an existing Blueprint graph using an exact function class path and function name. The target graph must be a K2 graph; supply x and y node coordinates. The node is compiled and the Blueprint asset saved. Inspect the graph and function first. Approval mode previews only; autonomous mode executes.",
         parameters=types.Schema(
@@ -1002,6 +1015,12 @@ def chat(request: ChatRequest):
                             result["mode"] = "approval"
                         else:
                             result = apply_project_file_change(**args)
+                            result["mode"] = "autonomous"
+                    elif call.name == "import_skeletal_asset":
+                        if request.mode == "approval":
+                            result = {"ok": True, "approval_required": True, "mode": "approval", "proposed_command": "import_skeletal_asset", "arguments": args, "message": "Preview only. No FBX was imported and no Unreal assets were created."}
+                        else:
+                            result = send_bridge_command(project_root(), "import_skeletal_asset", args, timeout=120.0)
                             result["mode"] = "autonomous"
                     elif call.name == "inspect_unreal_blueprint":
                         result = send_bridge_command(project_root(), "inspect_blueprint", args)
